@@ -78,7 +78,32 @@
 
 **實價登錄的租賃資料不是全部的租屋市場。** 房東與房客直接簽約的案件通常不需申報，統計結果可能偏向特定類型的物件，詳見[資料來源 §3.2](docs/data-sources.md#32-已知限制)。
 
+## 本機開發環境 
+
+### 1. Install dependencies
+
+```bash
+cd src/web
+npm install
+```
+
+### 2. Start the development server
+
+```bash
+npm run dev
+```
+
+啟動後，使用瀏覽器開啟：
+
+http://localhost:3000
+
+即可查看網站。
+
+**環境需求**： Node.js 和 npm 
+
+
 ## 授權
 
 - **程式碼**：[Apache License 2.0](LICENSE)
 - **資料**：本專案發布的統計資料授權方式尚未決定，將依各資料來源的授權條款訂定。各來源的授權見[資料來源](docs/data-sources.md)。
+
