@@ -1,4 +1,4 @@
-import { CountySearch } from "./components/county-search";
+import { HomeSearch } from "./components/home-search";
 
 export default function Home() {
   return (
@@ -13,7 +13,7 @@ export default function Home() {
         </p>
       </header>
 
-      <CountySearch />
+      <HomeSearch />
     </main>
   );
 }

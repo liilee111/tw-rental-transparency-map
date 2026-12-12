@@ -14,7 +14,7 @@ export function CountySearch() {
 
     if (!selectedSlug) return;
 
-    router.push(`/county/${selectedSlug}`);
+    router.push(`/map?county=${selectedSlug}`);
   }
 
   return (

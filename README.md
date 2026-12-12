@@ -80,12 +80,15 @@
 
 ## 本機開發環境 
 
+以下指令都在 repo 根目錄執行，不需要先 `cd src/web`。
+
 ### 1. Install dependencies
 
 ```bash
-cd src/web
 npm install
 ```
+
+會自動安裝 `src/web` 網站所需的套件。
 
 ### 2. Start the development server
 
@@ -99,7 +102,19 @@ http://localhost:3000
 
 即可查看網站。
 
+### 3. Other commands
+
+| 指令 | 用途 |
+|---|---|
+| `npm test` | 執行測試 |
+| `npm run lint` | 檢查程式碼風格 |
+| `npm run build` | 建置正式版網站 |
+
 **環境需求**： Node.js 和 npm 
+
+## 初步構想
+
+![wireframe](docs/images/wireframe.png)
 
 
 ## 授權
