@@ -1,0 +1,13 @@
+{
+  "name": "tw-rental-transparency-map",
+  "private": true,
+  "description": "enable running the command directly in the root folder",
+  "scripts": {
+    "postinstall": "npm --prefix src/web install",
+    "dev": "npm --prefix src/web run dev",
+    "build": "npm --prefix src/web run build",
+    "start": "npm --prefix src/web run start",
+    "lint": "npm --prefix src/web run lint",
+    "test": "npm --prefix src/web test"
+  }
+}

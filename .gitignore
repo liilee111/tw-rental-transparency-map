@@ -43,3 +43,6 @@ data/output/*
 
 # Jupyter
 .ipynb_checkpoints/
+
+# MapLibre worker copied from node_modules by src/web/scripts/copy-maplibre-worker.mjs
+src/web/public/maplibre-gl-worker.mjs
