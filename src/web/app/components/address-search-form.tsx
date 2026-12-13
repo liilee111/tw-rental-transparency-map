@@ -31,7 +31,7 @@ export function AddressSearchForm() {
             setAddress(event.target.value);
             setShowHint(false);
           }}
-          placeholder="例如：臺北市大安區範例路1號"
+          placeholder="例如：臺北市大安區○○路1號"
           className="w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-5 py-3 text-lg text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-600 focus:outline-none focus:ring-2 focus:ring-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
         />
 

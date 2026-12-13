@@ -1,4 +1,4 @@
-import type { Property } from "@/lib/sample-properties";
+import type { Property } from "@/lib/properties";
 
 const currency = new Intl.NumberFormat("zh-TW");
 

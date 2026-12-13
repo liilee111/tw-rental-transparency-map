@@ -1,16 +1,16 @@
 import { COUNTIES, type County } from "./counties.ts";
 import { normalize } from "./county-search.ts";
-import { SAMPLE_PROPERTIES, type Property } from "./sample-properties.ts";
+import { PROPERTIES, type Property } from "./properties.ts";
 
 /**
  * 在建物資料中，依地址尋找完全相符的建物（正規化後比對）。
  *
- * 比對採「完全相符」而非「包含」，避免「範例路1號」誤中「範例路12號」。
+ * 比對採「完全相符」而非「包含」，避免「1號」誤中「12號」。
  * 查無資料時回傳 null。
  */
 export function findPropertyByAddress(
   query: string,
-  properties: readonly Property[] = SAMPLE_PROPERTIES,
+  properties: readonly Property[] = PROPERTIES,
 ): Property | null {
   const q = normalize(query);
   if (q === "") return null;
@@ -52,10 +52,10 @@ export function resolveCountyFromAddress(
   return shortMatches.length === 1 ? shortMatches[0] : null;
 }
 
-/** 取得某縣市內的範例建物。 */
+/** 取得某縣市內的建物。 */
 export function getPropertiesInCounty(
   countySlug: string,
-  properties: readonly Property[] = SAMPLE_PROPERTIES,
+  properties: readonly Property[] = PROPERTIES,
 ): Property[] {
   return properties.filter((p) => p.countySlug === countySlug);
 }

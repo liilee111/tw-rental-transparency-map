@@ -1,0 +1,30 @@
+{
+  "methodVersion": "0.1",
+  "generatedAt": "2026-12-13T21:34:17+08:00",
+  "sources": [
+    {
+      "id": "moi-lvr-rental",
+      "name": "內政部不動產交易實價查詢服務網：租賃案件（2026Q1、2026Q2）",
+      "rentType": "成交租金（實際登錄）",
+      "coverage": "臺北市（PoC）",
+      "license": "政府資料開放授權條款（待確認，見 docs/data-sources.md §3）",
+      "rentDefinition": "總額元視為月租金（暫定，未與官方欄位定義核對）",
+      "updatedAt": "2026-12-13"
+    },
+    {
+      "id": "osm-nominatim",
+      "name": "OpenStreetMap（地理編碼：行政區中心點、路段中心點）",
+      "rentType": "—",
+      "coverage": "行政區中心點與路段中心點（約略位置，非建物位置）",
+      "license": "© OpenStreetMap 貢獻者（ODbL）",
+      "rentDefinition": "—",
+      "updatedAt": "2026-12-13"
+    }
+  ],
+  "notes": [
+    "刊登租金與成交租金分開計算，不合併。本網站目前只使用成交租金。",
+    "樣本數低於 30 筆時不顯示中位數，只顯示樣本數。",
+    "綜合分數為暫定三構面分數（額外費用缺漏，權重重新分配），僅供參考，不是公平租金的判定。",
+    "路段的位置是路段中心點，不是建物位置；路段上的各筆成交不代表該地點的實際建物。"
+  ]
+}

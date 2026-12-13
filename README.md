@@ -110,7 +110,26 @@ http://localhost:3000
 | `npm run lint` | 檢查程式碼風格 |
 | `npm run build` | 建置正式版網站 |
 
-**環境需求**： Node.js 和 npm 
+### 4. 更新網站資料（後端，批次執行）
+
+後端是批次處理程式，**不是伺服器**，不需要另外開一個終端機。網站讀取的是靜態 JSON（`src/web/data/generated/`），只有資料更新時才需要重新執行：
+
+```bash
+bash src/pipeline/run_public_pipeline.sh 2026-12-13
+```
+
+這個指令依序執行清理、指數計算，並輸出網站資料。最後的日期參數是計算的參考日期，預設為今天。
+
+執行前需要：
+
+- Python 3
+- 原始資料放在 `data/raw/`（不提交到 git）：`2026Q1-rental-records.csv`、`2026Q2-rental-records.csv`
+- `data/processed/district_geocoded_taipei.csv`（行政區中心點，一次性地理編碼的結果）
+- 選用：`data/processed/road_geocoded_taipei.csv`（路段中心點）。沒有這個檔案時，網站不顯示路段標記，其他內容照常產生。
+
+執行完成後，重新執行 `npm run dev`（或重新建置）即可看到更新後的資料。
+
+**環境需求**： Node.js 和 npm，以及（更新資料時）Python 3
 
 ## 初步構想
 

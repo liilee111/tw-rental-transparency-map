@@ -19,11 +19,21 @@ import {
   TAIWAN_BOUNDS,
   TILE_STYLE_URL,
 } from "@/lib/map-config";
+import { PROPERTIES, type Property } from "@/lib/properties";
 import {
-  SAMPLE_PROPERTIES,
-  type Property,
-} from "@/lib/sample-properties";
+  getCountyAreaTotal,
+  getDistrict,
+  getDistrictsForCounty,
+  getRoadsForDistrict,
+  MIN_SAMPLE,
+  type DistrictArea,
+  type RoadArea,
+} from "@/lib/areas";
 import { PropertyPanel } from "./property-panel";
+import { DistrictPanel } from "./district-panel";
+
+const NO_DISTRICTS: readonly DistrictArea[] = [];
+const NO_ROADS: readonly RoadArea[] = [];
 
 /** 地圖畫面的狀態，由網址參數推導：`?county=` 或 `?q=`，兩者都沒有則為全台總覽。 */
 type View = {
@@ -46,7 +56,7 @@ function buildView(countyParam: string | null, queryParam: string | null): View 
 
     let notice: string;
     if (property) {
-      notice = "已找到此地址的範例資料。";
+      notice = "已找到此地址的資料。";
     } else if (county) {
       notice = `查無此地址的資料，改顯示${county.name}的區域。`;
     } else {
@@ -72,6 +82,27 @@ function buildView(countyParam: string | null, queryParam: string | null): View 
 
 function formatRentLabel(rent: number): string {
   return `${(rent / 10000).toFixed(1)}萬`;
+}
+
+/** 只顯示圓點，不在地圖上顯示地址或統計文字；細節在側邊面板查看。 */
+function createDotElement({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}): HTMLButtonElement {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.setAttribute("aria-label", label);
+  el.title = label;
+  el.className = active
+    ? "h-4 w-4 cursor-pointer rounded-full border-2 border-white bg-blue-600 shadow-lg"
+    : "h-4 w-4 cursor-pointer rounded-full border-2 border-white bg-zinc-700 shadow-md hover:bg-zinc-500";
+  el.addEventListener("click", onClick);
+  return el;
 }
 
 function createMarkerElement({
@@ -117,7 +148,42 @@ export function MapExplorer() {
   const selectedId =
     selection?.key === viewKey ? selection.id : (view.property?.id ?? null);
   const selectedProperty =
-    SAMPLE_PROPERTIES.find((p) => p.id === selectedId) ?? null;
+    PROPERTIES.find((p) => p.id === selectedId) ?? null;
+
+  // 使用者在地圖上點選的行政區（只在縣市模式下有效），同樣以網址為 key。
+  const [districtSelection, setDistrictSelection] = useState<{
+    key: string;
+    name: string;
+  } | null>(null);
+  const selectedDistrictName =
+    districtSelection?.key === viewKey ? districtSelection.name : null;
+  const countySlug = view.county?.slug ?? null;
+  const selectedDistrict =
+    countySlug && selectedDistrictName
+      ? getDistrict(countySlug, selectedDistrictName)
+      : null;
+  const countyDistricts = useMemo(
+    () => (countySlug ? getDistrictsForCounty(countySlug) : NO_DISTRICTS),
+    [countySlug],
+  );
+
+  // 選了行政區後，才顯示該區的路段（約略位置）。
+  const [roadSelection, setRoadSelection] = useState<{
+    key: string;
+    name: string;
+  } | null>(null);
+  const selectedRoadName =
+    roadSelection?.key === viewKey ? roadSelection.name : null;
+  const districtRoads = useMemo(
+    () =>
+      countySlug && selectedDistrictName
+        ? getRoadsForDistrict(countySlug, selectedDistrictName)
+        : NO_ROADS,
+    [countySlug, selectedDistrictName],
+  );
+  const selectedRoad =
+    districtRoads.find((r) => r.name === selectedRoadName) ?? null;
+  const countyTotal = countySlug ? getCountyAreaTotal(countySlug) : null;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -203,6 +269,35 @@ export function MapExplorer() {
     }
 
     if (view.county) {
+      // 縣市模式：目前只有行政區統計（政府成交租金）。樣本不足的行政區只顯示樣本數，不顯示中位數。
+      for (const district of countyDistricts) {
+        if (!district.position) continue;
+        const el = createDotElement({
+          label: `${district.name}：查看成交租金統計`,
+          active: district.name === selectedDistrictName,
+          onClick: () => setDistrictSelection({ key: viewKey, name: district.name }),
+        });
+        markersRef.current.push(
+          new maplibregl.Marker({ element: el })
+            .setLngLat(district.position)
+            .addTo(map),
+        );
+      }
+
+      // 選取行政區後：路段標記（路段中心點，約略位置，不是建物位置）
+      for (const road of districtRoads) {
+        const el = createDotElement({
+          label: "查看此路段的成交租金統計（約略位置）",
+          active: road.name === selectedRoadName,
+          onClick: () => setRoadSelection({ key: viewKey, name: road.name }),
+        });
+        markersRef.current.push(
+          new maplibregl.Marker({ element: el })
+            .setLngLat(road.position)
+            .addTo(map),
+        );
+      }
+
       for (const property of getPropertiesInCounty(view.county.slug)) {
         const el = createMarkerElement({
           text: formatRentLabel(property.listedRentPerMonth),
@@ -217,7 +312,16 @@ export function MapExplorer() {
         );
       }
     }
-  }, [view, viewKey, selectedId, router]);
+  }, [
+    view,
+    viewKey,
+    selectedId,
+    selectedDistrictName,
+    selectedRoadName,
+    countyDistricts,
+    districtRoads,
+    router,
+  ]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
@@ -242,10 +346,6 @@ export function MapExplorer() {
         )}
       </nav>
 
-      <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-        目前顯示的是<strong>範例資料</strong>，地址、位置與租金皆非真實。
-      </p>
-
       {view.notice && (
         <p
           role="status"
@@ -266,15 +366,40 @@ export function MapExplorer() {
         <aside className="flex flex-col gap-4 rounded-xl border border-zinc-300 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-950">
           {selectedProperty ? (
             <PropertyPanel property={selectedProperty} />
+          ) : selectedRoad && selectedDistrict ? (
+            <DistrictPanel
+              area={selectedRoad}
+              road={{
+                district: selectedDistrict.name,
+                precision: selectedRoad.precision,
+              }}
+            />
+          ) : selectedDistrict ? (
+            <DistrictPanel area={selectedDistrict} />
           ) : view.county ? (
             <section aria-labelledby="county-heading" className="flex flex-col gap-3">
               <h2 id="county-heading" className="text-lg font-semibold">
                 {view.county.name}
               </h2>
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                此區域有 {getPropertiesInCounty(view.county.slug).length}{" "}
-                筆範例資料。點選地圖上的標記可查看建物資訊。
+                成交租金共 {countyTotal?.n ?? 0} 筆（所有類型合計，不計中位數）。
+                點選地圖上的行政區，可查看依房屋類型分開的統計。中位數至少需要 {MIN_SAMPLE} 筆。
               </p>
+              {countyDistricts.length > 0 && (
+                <ul className="grid grid-cols-2 gap-2 text-sm">
+                  {countyDistricts.map((d) => (
+                    <li key={d.name}>
+                      <button
+                        type="button"
+                        className="w-full rounded-md px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        onClick={() => setDistrictSelection({ key: viewKey, name: d.name })}
+                      >
+                        {d.name}（{d.total.n} 筆）
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           ) : (
             <section aria-labelledby="county-list-heading" className="flex flex-col gap-3">
