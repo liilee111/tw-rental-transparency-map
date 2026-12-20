@@ -4,19 +4,26 @@ Accepts .xml (government XML export) or .csv (government CSV export) inputs. Sev
 can be given at once; each record is tagged with its source file.
 
 Usage:
-    python3 -I src/pipeline/clean_rental_b.py --out <output_dir> [--as-of YYYY-MM-DD] <input> [<input> ...]
+    python3 -I src/pipeline/clean_rental_b.py --out <output_dir> [--as-of YYYY-MM-DD|latest] [--window-months N] <input> [<input> ...]
+
+    --as-of latest (the default) anchors the window at the latest lease date in the inputs, because the
+    government files are published with a lag of several months.
 
 Outputs (in output_dir):
     rental_b_all_with_flags.csv  every raw record + cleaned fields + exclusion reasons
     rmfi_primary_b.csv           primary RMFI dataset (excluded rows removed)
     cleaning_report_b.md         per-rule counts, flags, window status, and sample-size coverage
+    window_b.json                the statistics window (as-of date, start date, months) for later steps
 
 Rules follow docs/methodology.md §4 and docs/calculation.md Step 1.
 Provisional decisions (see report):
     - 總額元 is treated as monthly rent. Not verified against the official field definition.
     - Rows with an unclear or missing 主要用途 are excluded from the primary dataset (not guessed).
     - Rows with 租賃房屋+車位 are kept and flagged, because it is unclear whether 總額元 includes parking.
-    - 雅房 rows keep their rent and area but get no per-ping rent (methodology §7).
+    - 租賃住宅服務 is kept as `rental_service`; social-housing programs (社會住宅包租轉租／代管) are flagged
+      `social_housing`. They stay in the primary dataset but are excluded from market statistics later.
+    - Per-ping rent is computed for every type, including 雅房. The 雅房 areas observed (middle 80%: about
+      3–7 坪) are room-sized, not whole-flat-sized; see the report section on area by type.
     - If the same 編號 appears in more than one input, the later input wins and earlier copies are excluded.
 Raw input files are never modified.
 """
@@ -25,6 +32,7 @@ import argparse
 import csv
 import datetime as dt
 import hashlib
+import json
 import statistics
 import sys
 import unicodedata
@@ -55,6 +63,8 @@ PROPERTY_TYPE = {
     "分層出租": "其他",
 }
 YES_NO = {"有": True, "無": False}
+# 租賃住宅服務 values that mark government social-housing programs (policy rents, not market rents).
+SOCIAL_HOUSING_SERVICES = {"社會住宅包租轉租", "社會住宅代管"}
 
 
 def roc_date(s):
@@ -105,12 +115,25 @@ def is_residential_use(use):
     return any(t in use for t in RESIDENTIAL_TERMS)
 
 
+def months_before(d, months):
+    """The same day `months` months earlier (clamped to the month's last day)."""
+    y, m = divmod(d.year * 12 + (d.month - 1) - months, 12)
+    m += 1
+    for day in (d.day, 30, 29, 28):
+        try:
+            return dt.date(y, m, day)
+        except ValueError:
+            continue
+    raise ValueError(d)
+
+
 def clean_record(raw, as_of, window_start):
     target = raw.get("交易標的", "")
     use = raw.get("主要用途", "")
     btype = raw.get("建物型態", "")
     remarks = raw.get("備註", "")
     rental_type = raw.get("出租型態", "")
+    service = raw.get("租賃住宅服務", "")
 
     lease_date = roc_date(raw.get("租賃年月日", ""))
     start, end, months = parse_period(raw.get("租賃期間", ""))
@@ -136,7 +159,7 @@ def clean_record(raw, as_of, window_start):
     area_valid = area is not None and area > 0
     property_type = PROPERTY_TYPE.get(rental_type, "其他")
     ping_rent = None
-    if area_valid and rent and rent > 0 and property_type != "雅房":
+    if area_valid and rent and rent > 0:
         ping_rent = rent / (area / PING_PER_M2)
 
     return {
@@ -155,6 +178,8 @@ def clean_record(raw, as_of, window_start):
         "ping_rent": round(ping_rent, 2) if ping_rent is not None else "",
         "property_type": property_type,
         "rental_type_raw": rental_type,
+        "rental_service": service,
+        "social_housing": service in SOCIAL_HOUSING_SERVICES,
         "transaction_type": target,
         "building_type": btype,
         "use": use,
@@ -208,13 +233,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--out", required=True, help="output directory")
-    ap.add_argument("--as-of", default=dt.date.today().isoformat(), help="reference date for the 12-month window")
+    ap.add_argument("--as-of", default="latest",
+                    help="window end date (YYYY-MM-DD), or 'latest' for the latest lease date in the inputs")
+    ap.add_argument("--window-months", type=int, default=12, help="window length in months (default 12)")
     args = ap.parse_args()
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    as_of = dt.date.fromisoformat(args.as_of)
-    window_start = as_of.replace(year=as_of.year - 1)
 
     raws, file_info = [], []
     for name in args.inputs:
@@ -225,6 +250,14 @@ def main():
             r["_source_file"] = path.name
         raws.extend(recs)
         file_info.append((path.name, len(recs), skipped, sha))
+
+    if args.as_of == "latest":
+        lease_dates = [d for d in (roc_date(r.get("租賃年月日", "")) for r in raws) if d]
+        as_of = max(lease_dates)
+    else:
+        as_of = dt.date.fromisoformat(args.as_of)
+    window_months = args.window_months
+    window_start = months_before(as_of, window_months)
 
     cleaned = [clean_record(r, as_of, window_start) for r in raws]
 
@@ -295,8 +328,8 @@ def main():
         "parking_in_transaction (kept, flagged)": sum(1 for c in primary if c["parking_in_transaction"]),
         "area missing or zero (no per-ping rent)": sum(1 for c in primary if not c["area_valid"]),
         "ping rent outside P1–P99 (display only)": sum(1 for c in primary if c["ping_rent_outside_p1_p99"]),
-        "property_type 雅房 (no per-ping rent)": sum(1 for c in primary if c["property_type"] == "雅房"),
         "property_type 其他 (rental type unknown or whole unit)": sum(1 for c in primary if c["property_type"] == "其他"),
+        "social_housing (社會住宅包租轉租／代管; excluded from market statistics)": sum(1 for c in primary if c["social_housing"]),
     }
 
     lines = []
@@ -305,7 +338,7 @@ def main():
     lines.append("| 檔案 | 資料列 | 略過的英文表頭列 | SHA-256 |\n|---|---:|---:|---|")
     for name, n, skipped, sha in file_info:
         lines.append(f"| `{name}` | {n} | {skipped} | `{sha}` |")
-    lines.append(f"\n- 參考日期（as-of）：{as_of.isoformat()}；預設 12 個月視窗：{window_start.isoformat()} ～ {as_of.isoformat()}")
+    lines.append(f"\n- 參考日期（as-of）：{as_of.isoformat()}；{window_months} 個月視窗：{window_start.isoformat()} ～ {as_of.isoformat()}")
     lines.append(f"- 原始筆數：{len(raws)}；跨檔重複編號：{dup_ids} 組（被取代的筆數：{superseded}）")
     lines.append(f"- 租賃日期範圍：{dates[0] if dates else '-'} ～ {dates[-1] if dates else '-'}")
     lines.append(f"- **主要 RMFI 資料集筆數：{len(primary)}**（排除 {len(cleaned) - len(primary)} 筆）\n")
@@ -324,14 +357,21 @@ def main():
     lines.append("| 標示 | 主要資料集中的筆數 |\n|---|---:|")
     for k, v in flags.items():
         lines.append(f"| {k} | {v} |")
-    lines.append("\n## 3. 預設 12 個月視窗（以租賃日期計）\n")
+    lines.append(f"\n## 3. {window_months} 個月視窗（以租賃日期計）\n")
     lines.append(f"- 全部資料中落在視窗內的筆數：**{any_window_n}**")
     lines.append(f"- 主要資料集中落在視窗內的筆數：**{window_n}**")
     lines.append("- 視窗外的資料仍保留在主要資料集中，篩選留待統計步驟，並以 `in_default_window` 欄位標示。")
-    lines.append("\n## 4. 房屋類型分布（主要資料集）\n")
-    lines.append("| 房屋類型 | 筆數 |\n|---|---:|")
+    lines.append("\n## 4. 房屋類型分布與面積（主要資料集）\n")
+    lines.append("| 房屋類型 | 筆數 | 坪數 P10 | 坪數中位數 | 坪數 P90 |\n|---|---:|---:|---:|---:|")
     for k, v in prop_counts.most_common():
-        lines.append(f"| {k} | {v} |")
+        pings = sorted(float(c["area_ping"]) for c in primary if c["property_type"] == k and c["area_ping"] != "")
+        if len(pings) >= 10:
+            dec = statistics.quantiles(pings, n=10)
+            lines.append(f"| {k} | {v} | {dec[0]:.1f} | {statistics.median(pings):.1f} | {dec[8]:.1f} |")
+        else:
+            lines.append(f"| {k} | {v} | - | - | - |")
+    lines.append("\n雅房的坪數分布接近單一房間大小，因此雅房也計算每坪租金。整戶出租的面積可能含公共設施，"
+                 "公寓與電梯大樓之間的每坪租金不完全可比。")
     lines.append(f"\n## 5. 樣本數覆蓋（最低樣本數 n ≥ {MIN_SAMPLE}）\n")
     lines.append(f"- 鄉鎮市區數：{len(by_district)}；達到 n ≥ {MIN_SAMPLE} 的鄉鎮市區：{sum(1 for v in by_district.values() if v >= MIN_SAMPLE)}")
     lines.append(f"- 鄉鎮市區 × 房屋類型 組合數：{len(by_dt)}；達到 n ≥ {MIN_SAMPLE}：{sum(1 for v in by_dt.values() if v >= MIN_SAMPLE)}")
@@ -343,11 +383,18 @@ def main():
         lines.append(f"| {d} | {v} | {wv} | {'true' if v >= MIN_SAMPLE else 'false'} | {'true' if wv >= MIN_SAMPLE else 'false'} |")
     lines.append("\n## 6. 待確認的假設\n")
     lines.append("- `總額元` 暫以月租金處理（未與官方欄位定義核對，`rent_definition` 欄位標示）。")
-    lines.append("- `建物總面積平方公尺` 的範圍（整棟、整戶或單一房間）尚未確認；每坪租金以此計算。")
+    lines.append("- `建物總面積平方公尺` 的範圍（整棟、整戶或單一房間）尚未經官方確認；每坪租金以此計算（見 §4 的坪數分布）。")
     lines.append("- 主要用途為空白或不在住宅清單內的資料，依方法論 §4.3「不猜測」原則排除。")
     lines.append("- `租賃房屋+車位` 保留但標示，因為不確定 `總額元` 是否含車位費。")
     lines.append("- 備註含親友、員工、共有人、特殊關係或關係人關鍵字的資料依方法論 §4.1 E4 排除。")
     lines.append("- 檔名的季度代表發布（登錄）季度，不是租賃日期的季度；例如 2026Q1 檔含 2025-11 起的租賃。")
+    (out_dir / "window_b.json").write_text(json.dumps({
+        "asOf": as_of.isoformat(),
+        "windowStart": window_start.isoformat(),
+        "windowMonths": window_months,
+        "sourceFiles": [name for name, *_ in file_info],
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
     report_path = out_dir / "cleaning_report_b.md"
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
