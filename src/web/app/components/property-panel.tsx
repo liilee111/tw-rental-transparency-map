@@ -2,12 +2,12 @@ import type { Property } from "@/lib/properties";
 
 const currency = new Intl.NumberFormat("zh-TW");
 
-/** 建物資訊面板：顯示地址、類型、刊登租金與來源（US-04、US-06、US-07、US-08）。 */
+/** 建物層級的面板（與區域統計分開）：顯示地址、類型、刊登租金與來源（US-04、US-06、US-07、US-08）。 */
 export function PropertyPanel({ property }: { property: Property }) {
   return (
     <section aria-labelledby="property-heading" className="flex flex-col gap-4">
       <div>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">所選建物</p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">建物資訊</p>
         <h2 id="property-heading" className="mt-1 text-lg font-semibold">
           {property.address}
         </h2>

@@ -1,36 +1,46 @@
-import { MIN_SAMPLE } from "@/lib/areas";
-import { formatNumber, NO_DATA_COLOR, RAMP } from "@/lib/district-map";
+import {
+  formatNumber,
+  NO_DATA_COLOR,
+  RAMP,
+  rentTypeLabel,
+  type RentType,
+} from "@/lib/district-map";
 
-/** 地圖圖例：色階代表各里的每坪月租金中位數；淡色為合併相鄰里，灰色為樣本不足。 */
-export function DistrictLegend({ range }: { range: { min: number; max: number } | null }) {
+/** 地圖圖例：藍色深淺＝租金高低；灰色＝資料不足（不代表租金低）。 */
+export function DistrictLegend({
+  range,
+  rentType,
+}: {
+  range: { min: number; max: number } | null;
+  rentType: RentType;
+}) {
   return (
-    <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-white/90 px-3 py-2 text-xs text-zinc-800 shadow-md">
-      <p className="font-semibold">每坪月租金中位數（市場成交，元/坪）</p>
-      {range && (
-        <div className="mt-1">
-          <div
-            className="h-2 w-44 rounded"
-            style={{ background: `linear-gradient(to right, ${RAMP.join(", ")})` }}
-          />
-          <div className="mt-0.5 flex w-44 justify-between">
-            <span>≤ {formatNumber(range.min)}</span>
-            <span>≥ {formatNumber(range.max)}</span>
+    <section aria-label="圖例" className="flex flex-col gap-2 px-1 text-xs">
+      <h2 className="font-semibold">{rentTypeLabel(rentType)}每坪月租金中位數（元/坪）</h2>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {range && (
+          <div className="flex items-center gap-2">
+            <span>較低 {formatNumber(range.min)}</span>
+            <span
+              aria-hidden="true"
+              className="h-3 w-32 rounded-sm"
+              style={{ background: `linear-gradient(to right, ${RAMP.join(", ")})` }}
+            />
+            <span>{formatNumber(range.max)} 較高</span>
           </div>
+        )}
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="h-3 w-5 rounded-sm"
+            style={{ background: NO_DATA_COLOR }}
+          />
+          <span>資料不足，不代表租金低</span>
         </div>
-      )}
-      <p className="mt-1 flex items-center gap-1.5">
-        <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: RAMP[3] }} />
-        實色：本里樣本足夠
+      </div>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        紀錄較少的里會與相鄰里合併計算，點選可查看筆數與範圍。
       </p>
-      <p className="mt-1 flex items-center gap-1.5">
-        <span className="inline-block h-2.5 w-2.5 rounded-sm opacity-45" style={{ background: RAMP[3] }} />
-        淡色：本里不足，合併相鄰里
-      </p>
-      <p className="mt-1 flex items-center gap-1.5">
-        <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: NO_DATA_COLOR }} />
-        灰色：仍少於 {MIN_SAMPLE} 筆，比較時用行政區
-      </p>
-      <p className="mt-1 text-zinc-600">點擊任一處查看該里的統計</p>
-    </div>
+    </section>
   );
 }

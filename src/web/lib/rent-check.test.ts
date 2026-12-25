@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { barPosition, chooseArea, compareRent } from "./rent-check.ts";
+import { BAND_TEXT, barPosition, chooseArea, compareRent } from "./rent-check.ts";
 import type { Stat } from "./areas.ts";
 
 const stat: Stat = {
@@ -97,4 +97,10 @@ test("位置條：P25 在 1/3、P75 在 2/3，超出範圍時夾在 0～1", () =
   assert.equal(barPosition(200, 100, 200), 2 / 3);
   assert.equal(barPosition(-1000, 100, 200), 0);
   assert.equal(barPosition(5000, 100, 200), 1);
+});
+
+test("區間文字：低於 P25 表示至少約 75% 的樣本較高，不用「便宜／貴」評價", () => {
+  assert.match(BAND_TEXT.below, /至少約 75% .*比這個高/);
+  assert.match(BAND_TEXT.above, /至少約 75% .*比這個低/);
+  for (const text of Object.values(BAND_TEXT)) assert.doesNotMatch(text, /便宜|貴|合理/);
 });

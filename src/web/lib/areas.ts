@@ -96,6 +96,8 @@ export const METHOD_VERSION = areas.methodVersion;
 export const STAT_PERIOD = areas.period;
 export const LEASE_DATE_RANGE = areas.dataLeaseDates;
 export const SOCIAL_HOUSING_N = areas.county.socialHousingN;
+/** 本網站統計資料的產生日期（YYYY-MM-DD）。 */
+export const GENERATED_ON = sources.generatedAt.slice(0, 10);
 export const SOURCES = sources.sources;
 export const SOURCE_NOTES = sources.notes;
 

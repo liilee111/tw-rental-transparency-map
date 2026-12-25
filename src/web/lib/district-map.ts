@@ -3,8 +3,9 @@
  *
  * 行政區邊界：內政部 鄉鎮市區界線（經 taiwan-atlas 轉換），src/pipeline/build_district_boundaries.py 產生。
  * 村里邊界：內政部 村里界（臺北市），src/pipeline/build_public_data.py 簡化後輸出。
- * 顏色：依所選房屋類型的「每坪月租金中位數」上色。本里樣本足夠用本里的數字；不足時用「本里＋相鄰里」
- * 的數字並以較淡的顏色表示；仍不足則為灰色（比較時改用行政區）。
+ * 顏色只代表價格：依所選房屋類型的「每坪月租金中位數」上色，淺藍＝較低、深藍＝較高。
+ * 里的數字優先用本里，樣本不足時用「本里＋相鄰里」，仍不足為灰色（比較時改用行政區）。
+ * 是否合併不在地圖上標示（多數里都是），改在滑過與面板中說明；也不用深淺表示，避免看起來像租金低。
  * 不同房屋類型不合併計算（methodology §1），所以一次只顯示一種類型。
  */
 import boundariesJson from "@/data/generated/taipei-districts.json";
@@ -23,8 +24,11 @@ export function rentTypeLabel(type: RentType): string {
   return RENT_TYPES.find((t) => t.key === type)?.label ?? type;
 }
 
-/** 由淺到深的單一色相（藍），淺色＝較便宜，深色＝較貴。 */
-export const RAMP = ["#dbeafe", "#93c5fd", "#3b82f6", "#1d4ed8", "#1e3a8a"] as const;
+/**
+ * 由淺到深的單一色相（藍），淺色＝較便宜，深色＝較貴。
+ * 最淺的一階仍是明顯的藍色，才不會和「資料不足」的灰色混淆。
+ */
+export const RAMP = ["#a8d0f5", "#6aa9ec", "#3579dc", "#1f4fb0", "#172f75"] as const;
 export const NO_DATA_COLOR = "#d4d4d8";
 
 type Polygon = { type: "Polygon"; coordinates: number[][][] };
@@ -108,7 +112,7 @@ export function colorRange(
   };
 }
 
-/** 行政區面：界線、名稱與點擊用（不再上色，顏色由村里呈現）。 */
+/** 行政區面：界線與名稱（不上色，顏色由村里呈現）。 */
 export function buildDistrictFeatures(districts: readonly DistrictArea[]) {
   const names = new Set(districts.map((d) => d.name));
   return {
@@ -117,7 +121,7 @@ export function buildDistrictFeatures(districts: readonly DistrictArea[]) {
       .filter((f) => names.has(f.properties.name))
       .map((f) => ({
         type: "Feature" as const,
-        properties: { name: f.properties.name, label: f.properties.name },
+        properties: { name: f.properties.name },
         geometry: f.geometry,
       })),
   };

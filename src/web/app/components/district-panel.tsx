@@ -1,5 +1,6 @@
 import {
   BUILDING_CAP,
+  GENERATED_ON,
   LEASE_DATE_RANGE,
   METHOD_VERSION,
   MIN_BUILDINGS,
@@ -11,7 +12,7 @@ import {
   type SocialHousingStat,
   type Stat,
 } from "@/lib/areas";
-import { formatNumber, type RentType } from "@/lib/district-map";
+import { formatNumber, rentTypeLabel, type RentType } from "@/lib/district-map";
 
 const currency = new Intl.NumberFormat("zh-TW");
 
@@ -47,7 +48,7 @@ function StatRows({ stat }: { stat: Stat }) {
 }
 
 function counts(stat: Stat): string {
-  return `${stat.pingRentN} 筆、${stat.buildings} 棟`;
+  return `${formatNumber(stat.pingRentN)} 筆、${formatNumber(stat.buildings)} 棟`;
 }
 
 function TypeCard({
@@ -129,60 +130,70 @@ export function DistrictPanel({
   social?: Record<string, SocialHousingStat>;
   rentType?: RentType;
 }) {
-  // 目前地圖上選的類型排在最前面
-  const types = Object.entries(area.byType).sort(
-    ([a], [b]) => Number(b === rentType) - Number(a === rentType),
-  );
+  // 只顯示地圖上方選的類型；要看其他類型請切換該按鈕
+  const types = Object.entries(area.byType);
+  const activeType = types.find(([label]) => label === rentType) ?? types[0];
   const source = SOURCES.find((s) => s.id === "moi-lvr-rental");
+
+  function renderCard([label, stat]: [string, Stat]) {
+    const pooled = village?.pooled[label];
+    return (
+      <TypeCard
+        key={label}
+        label={rentTypeLabel(label as RentType)}
+        stat={stat}
+        pooled={village ? (pooled ?? null) : undefined}
+        pooledNames={pooled?.villages.slice(1).map((id) => village?.villageName(id) ?? "")}
+        social={social?.[label]}
+        active={label === rentType}
+      />
+    );
+  }
 
   return (
     <section aria-labelledby="district-heading" className="flex flex-col gap-4">
       <div>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          臺北市{village ? ` ${village.district}` : ""}
+          區域統計・臺北市{village ? ` ${village.district}` : ""}
         </p>
         <h2 id="district-heading" className="mt-1 text-lg font-semibold">
           {area.name}
         </h2>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          {village ? "本里" : "本區"}市場成交共 {area.total.n} 筆（各類型分開計算，不含社會住宅包租代管）。
+          {village ? "本里" : "本區"}實價登錄租賃紀錄共 {formatNumber(area.total.n)} 筆（各類型合計）。以下是整個區域的統計，不是單一建物的資料。
         </p>
       </div>
 
-      {types.map(([label, stat]) => {
-        const pooled = village?.pooled[label];
-        return (
-          <TypeCard
-            key={label}
-            label={label}
-            stat={stat}
-            pooled={village ? (pooled ?? null) : undefined}
-            pooledNames={pooled?.villages.slice(1).map((id) => village?.villageName(id) ?? "")}
-            social={social?.[label]}
-            active={label === rentType}
-          />
-        );
-      })}
+      {activeType && renderCard(activeType)}
 
       <div className="text-xs text-zinc-600 dark:text-zinc-400">
         <p>
-          資料期間：{STAT_PERIOD.from} ～ {STAT_PERIOD.to}（{STAT_PERIOD.months} 個月，以租賃日期計；
-          原始資料租賃日期範圍 {LEASE_DATE_RANGE.first} ～ {LEASE_DATE_RANGE.last}）
+          資料期間：{STAT_PERIOD.from} ～ {STAT_PERIOD.to}（{STAT_PERIOD.months} 個月）
         </p>
-        <p>
-          來源：{source?.name}（{source?.rentType}，{source?.coverage}）
-        </p>
-        <p>
-          方法版本 {METHOD_VERSION}。每坪租金＝月租金 ÷（建物總面積 ÷ 3.3058），每筆先算再取中位數；
-          同一棟建物最多計 {BUILDING_CAP} 筆。月租金以「總額元」計，此定義尚未與官方欄位核對。
-        </p>
-        <ul className="mt-2 list-disc pl-5">
-          {SOURCE_NOTES.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
-        <p className="mt-2">這是比較工具，不是法律判斷或公平租金的認定。</p>
+        <p>來源：內政部實價登錄的成交租金，不含網路刊登（{GENERATED_ON} 整理）</p>
       </div>
+
+      <details className="text-xs text-zinc-600 dark:text-zinc-400">
+        <summary className="cursor-pointer font-medium text-zinc-900 dark:text-zinc-100">
+          了解資料來源與統計方法
+        </summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <p>
+            {source?.name}（{source?.rentType}，{source?.coverage}）。期間以租賃日期計，
+            實際資料範圍 {LEASE_DATE_RANGE.first} ～ {LEASE_DATE_RANGE.last}。
+          </p>
+          <p>
+            方法版本 {METHOD_VERSION}。每坪租金＝月租金 ÷（建物總面積 ÷ 3.3058），每筆先算再取中位數。
+            月租金以「總額元」計，此定義尚未與官方欄位核對。
+          </p>
+          <ul className="list-disc pl-5">
+            {SOURCE_NOTES.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+          <p>這是比較工具，不是法律判斷或公平租金的認定。</p>
+        </div>
+      </details>
     </section>
   );
 }

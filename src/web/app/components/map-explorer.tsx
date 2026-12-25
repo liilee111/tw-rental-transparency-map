@@ -73,6 +73,20 @@ const AREA_LAYERS = [
 ];
 /** 這個縮放等級以上才顯示里名，以下顯示行政區名。 */
 const VILLAGE_LABEL_ZOOM = 13;
+/** 縮小到這個等級以下就隱藏行政區名與里界，避免文字和線條擠成一團。手機的全市畫面約為 9.7～10。 */
+const DISTRICT_LABEL_MIN_ZOOM = 9.5;
+/** 從上面的等級開始淡出，到這個等級以下整個區域圖層（顏色、界線、滑過與點擊）都不顯示。 */
+const AREA_MIN_ZOOM = 9;
+/** 隨縮放淡出的不透明度。 */
+const fadeIn = (opacity: number): maplibregl.ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  AREA_MIN_ZOOM,
+  0,
+  DISTRICT_LABEL_MIN_ZOOM,
+  opacity,
+];
 const CITY_BOUNDS = boundariesBounds();
 
 /** 地圖畫面的狀態，由網址參數推導：`?county=` 或 `?q=`，兩者都沒有則為全台總覽。 */
@@ -260,27 +274,22 @@ export function MapExplorer() {
       map.addSource(VILLAGE_SOURCE, { type: "geojson", data: empty });
       map.addSource(DISTRICT_SOURCE, { type: "geojson", data: empty });
 
-      // 里：本里數字為實色，合併相鄰里的數字較淡，樣本不足為灰色
+      // 里：顏色只代表價格，樣本不足為灰色。是否合併相鄰里在滑過與面板中說明
       map.addLayer({
         id: VILLAGE_FILL,
         type: "fill",
         source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
         paint: {
           "fill-color": "#d4d4d8",
-          "fill-opacity": [
-            "case",
-            ["!", ["has", "median"]],
-            0.35,
-            ["==", ["get", "pooled"], 1],
-            0.4,
-            0.75,
-          ],
+          "fill-opacity": fadeIn(0.8),
         },
       });
       map.addLayer({
         id: VILLAGE_LINE,
         type: "line",
         source: VILLAGE_SOURCE,
+        minzoom: DISTRICT_LABEL_MIN_ZOOM,
         paint: {
           "line-color": "#ffffff",
           "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.3, 14, 1.2],
@@ -290,12 +299,18 @@ export function MapExplorer() {
         id: DISTRICT_LINE,
         type: "line",
         source: DISTRICT_SOURCE,
-        paint: { "line-color": "#3f3f46", "line-width": 1.6 },
+        minzoom: AREA_MIN_ZOOM,
+        paint: {
+          "line-color": "#3f3f46",
+          "line-width": ["interpolate", ["linear"], ["zoom"], AREA_MIN_ZOOM, 0.8, 10, 1.6],
+          "line-opacity": fadeIn(1),
+        },
       });
       map.addLayer({
         id: VILLAGE_POOL,
         type: "line",
         source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
         filter: ["==", ["get", "id"], -1],
         paint: { "line-color": "#f59e0b", "line-width": 1.5, "line-dasharray": [2, 1.5] },
       });
@@ -303,6 +318,7 @@ export function MapExplorer() {
         id: VILLAGE_SELECTED,
         type: "line",
         source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
         filter: ["==", ["get", "id"], -1],
         paint: { "line-color": "#f59e0b", "line-width": 3.5 },
       });
@@ -323,18 +339,19 @@ export function MapExplorer() {
         id: DISTRICT_LABEL,
         type: "symbol",
         source: DISTRICT_SOURCE,
+        minzoom: DISTRICT_LABEL_MIN_ZOOM,
         maxzoom: VILLAGE_LABEL_ZOOM,
         layout: {
-          "text-field": ["get", "label"],
+          "text-field": ["get", "name"],
           "text-font": ["Noto Sans Bold"],
-          "text-size": 12,
+          "text-size": ["interpolate", ["linear"], ["zoom"], DISTRICT_LABEL_MIN_ZOOM, 10, 10.4, 12],
           // 只有 12 個行政區，全部顯示，避免小區（大同、萬華）的標籤被碰撞規則隱藏
           "text-allow-overlap": true,
         },
         paint: labelPaint,
       });
 
-      // 滑過里：顯示名稱與每坪中位數
+      // 滑過里：顯示名稱、每坪中位數與紀錄筆數
       const popup = new maplibregl.Popup({
         closeButton: false,
         closeOnClick: false,
@@ -356,10 +373,13 @@ export function MapExplorer() {
         title.textContent = `${p.district} ${p.name}`;
         const body = document.createElement("div");
         body.textContent =
+          p.median === undefined ? "資料不足，不顯示租金" : `中位數 ${formatPing(p.median)}`;
+        const records = document.createElement("div");
+        records.textContent =
           p.median === undefined
-            ? "樣本不足（比較時改用行政區）"
-            : `${formatPing(p.median)}${p.pooled ? "（合併相鄰里）" : ""}`;
-        el.append(title, body);
+            ? "點選可改看行政區行情"
+            : `${p.n} 筆租賃紀錄${p.pooled ? "（含相鄰里）" : ""}`;
+        el.append(title, body, records);
         popup.setLngLat(e.lngLat).setDOMContent(el).addTo(map);
       });
       map.on("mouseleave", VILLAGE_FILL, () => popup.remove());
@@ -399,7 +419,9 @@ export function MapExplorer() {
         : empty,
     );
     (map.getSource(DISTRICT_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(
-      showChoropleth ? (buildDistrictFeatures(countyDistricts) as GeoJSON.FeatureCollection) : empty,
+      showChoropleth
+        ? (buildDistrictFeatures(countyDistricts) as GeoJSON.FeatureCollection)
+        : empty,
     );
     map.setPaintProperty(
       VILLAGE_FILL,
@@ -566,15 +588,13 @@ export function MapExplorer() {
               ))}
             </div>
           )}
-          <div className="relative">
-            <div
-              ref={containerRef}
-              role="region"
-              aria-label="租屋資訊地圖"
-              className="h-[60vh] min-h-96 w-full overflow-hidden rounded-xl border border-zinc-300 dark:border-zinc-700"
-            />
-            {showChoropleth && <DistrictLegend range={range} />}
-          </div>
+          <div
+            ref={containerRef}
+            role="region"
+            aria-label="租屋資訊地圖"
+            className="h-[60vh] min-h-96 w-full overflow-hidden rounded-xl border border-zinc-300 dark:border-zinc-700"
+          />
+          {showChoropleth && <DistrictLegend range={range} rentType={rentType} />}
         </div>
 
         <aside className="flex flex-col gap-4 rounded-xl border border-zinc-300 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-950">
@@ -594,7 +614,6 @@ export function MapExplorer() {
                 if (v) selectVillage(v, true);
                 else setVillageSelection(null);
               }}
-              onRentTypeChange={setRentType}
             />
           )}
           {selectedProperty ? (
@@ -619,12 +638,11 @@ export function MapExplorer() {
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 市場成交共 {formatNumber(countyTotal?.n ?? 0)} 筆（各類型分開計算；
                 另有社會住宅包租代管 {formatNumber(SOCIAL_HOUSING_N)} 筆不列入行情）。
-                地圖顏色為各里「{rentTypeLabel(rentType)}」的每坪月租金中位數。
-                點擊任一處可查看該里的統計。中位數至少需要 {MIN_SAMPLE} 筆。
+                點擊地圖任一處可查看該里的統計。中位數至少需要 {MIN_SAMPLE} 筆。
               </p>
               {countyDistricts.length > 0 && (
                 <p className="-mb-1 text-xs text-zinc-600 dark:text-zinc-400">
-                  各區「{rentTypeLabel(rentType)}」每坪月租金中位數（元/坪）
+                  各區「{rentTypeLabel(rentType)}」每坪月租金中位數（元/坪）與紀錄筆數
                 </p>
               )}
               {countyDistricts.length > 0 && (
@@ -645,6 +663,9 @@ export function MapExplorer() {
                             const v = pingMedian(d.byType[rentType]);
                             return v !== null ? formatNumber(v) : "樣本不足";
                           })()}
+                          <span className="block text-xs">
+                            {formatNumber(d.byType[rentType]?.pingRentN ?? 0)} 筆
+                          </span>
                         </span>
                       </button>
                     </li>
