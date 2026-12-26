@@ -43,8 +43,13 @@ export function CountySearch() {
       <button
         type="submit"
         disabled={!selectedSlug}
-        className="shrink-0 rounded-xl bg-zinc-500 px-4 py-2 text-lg font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400">
-        查看
+        aria-label="查看"
+        title="查看"
+        className="flex shrink-0 items-center justify-center rounded-xl bg-zinc-600 px-4 py-2 text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400">
+        {/* 與地址搜尋相同的放大鏡圖示 */}
+        <svg aria-hidden="true" viewBox="0 0 256 256" className="h-6 w-6" fill="currentColor">
+          <path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z" />
+        </svg>
       </button>
     </form>
   );

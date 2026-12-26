@@ -33,3 +33,29 @@ body {
 .font-data {
   font-family: "IBM Plex Mono", monospace;
 }
+
+/* 租金地圖：縮放按鈕與資訊卡（只影響 .rental-map 內的 MapLibre 控制項，不改地圖本身） */
+.rental-map .maplibregl-ctrl-group {
+  border: none;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  overflow: hidden;
+}
+.rental-map .maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+}
+.rental-map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid #e4e4e7;
+}
+.rental-map .maplibregl-popup-content {
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.14);
+  color: #202020;
+}
+.rental-map .maplibregl-popup-tip {
+  border-top-color: #ffffff;
+  border-bottom-color: #ffffff;
+}

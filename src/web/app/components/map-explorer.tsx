@@ -37,18 +37,15 @@ import {
   colorRange,
   districtBounds,
   formatNumber,
-  formatPing,
   formatWan,
   pingMedian,
-  RENT_TYPES,
   rentTypeLabel,
   villageBounds,
   type RentType,
 } from "@/lib/district-map";
 import { PropertyPanel } from "./property-panel";
 import { DistrictPanel } from "./district-panel";
-import { DistrictLegend } from "./district-legend";
-import { AddressSearchForm } from "./address-search-form";
+import { MapSidebar } from "./map-sidebar";
 import { RentCheck } from "./rent-check";
 
 const NO_DISTRICTS: readonly DistrictArea[] = [];
@@ -98,8 +95,11 @@ const CITY_BOUNDS = boundariesBounds();
 function fitCity(map: maplibregl.Map) {
   if (!CITY_BOUNDS) return;
   const { clientWidth: w, clientHeight: h } = map.getContainer();
+  // 桌面版左側有探索側邊欄（約 400px），地圖中心要避開它
   const padding =
-    w < 768 && h > 480 ? { top: 130, bottom: 100, left: 16, right: 16 } : Math.min(48, h / 10);
+    w < 768
+      ? { top: 24, bottom: Math.round(h * 0.42) + 12, left: 16, right: 16 }
+      : { top: 48, bottom: 48, left: 430, right: 48 };
   const camera = map.cameraForBounds(CITY_BOUNDS, { padding });
   if (!camera) return;
   map.easeTo({
@@ -465,13 +465,26 @@ export function MapExplorer() {
           n: number;
         };
         const el = document.createElement("div");
-        el.className = "text-xs text-zinc-900";
-        const title = document.createElement("strong");
+        el.className = "min-w-[160px] text-[#202020]";
+        const title = document.createElement("div");
+        title.className = "text-sm font-semibold";
         title.textContent = `${p.district} ${p.name}`;
         const body = document.createElement("div");
-        body.textContent =
-          p.median === undefined ? "資料不足，不顯示租金" : `中位數 ${formatPing(p.median)}`;
+        body.className = "mt-1";
+        if (p.median === undefined) {
+          body.className = "mt-1 text-sm text-zinc-600";
+          body.textContent = "資料不足，不顯示租金";
+        } else {
+          const value = document.createElement("span");
+          value.className = "text-2xl font-bold text-[#1F6FA8]";
+          value.textContent = formatNumber(p.median);
+          const unit = document.createElement("span");
+          unit.className = "ml-1 text-xs text-zinc-600";
+          unit.textContent = "元/坪・中位數";
+          body.append(value, unit);
+        }
         const records = document.createElement("div");
+        records.className = "mt-1 text-xs text-zinc-600";
         records.textContent =
           p.median === undefined
             ? "點選可改看行政區行情"
@@ -644,77 +657,38 @@ export function MapExplorer() {
     }
   }, [view, viewKey, selectedId, router]);
 
-  const floating =
-    "pointer-events-auto rounded-xl bg-white text-zinc-900 shadow-md dark:bg-zinc-950 dark:text-zinc-100";
-
   return (
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col overflow-hidden md:flex-row">
       <h1 className="sr-only">租金地圖</h1>
       <div className="relative min-h-0 min-w-0 flex-1">
-        <div ref={containerRef} role="region" aria-label="租屋資訊地圖" className="h-full w-full" />
+        <div ref={containerRef} role="region" aria-label="租屋資訊地圖" className="rental-map h-full w-full" />
 
-        {/* 浮在地圖上的控制項；空白處不擋住地圖操作 */}
-        <div className="pointer-events-none absolute top-3 right-14 left-3 flex max-w-md flex-col items-start gap-2">
-          <div className={`${floating} w-full p-1.5`}>
-            <AddressSearchForm key={queryParam ?? ""} compact initialValue={queryParam ?? ""} />
-          </div>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <select
-              aria-label="縣市"
-              className={`${floating} px-2 py-1.5`}
-              value={countySlug ?? ""}
-              onChange={(e) =>
-                router.push(e.target.value ? `/map?county=${e.target.value}` : "/map")
-              }
-            >
-              <option value="">全台灣</option>
-              {COUNTIES.map((county) => (
-                <option key={county.slug} value={county.slug}>
-                  {county.name}
-                </option>
-              ))}
-            </select>
-            {showChoropleth && (
-              <div role="radiogroup" aria-label="房屋類型" className={`${floating} flex gap-1 p-1`}>
-                {RENT_TYPES.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={rentType === t.key}
-                    onClick={() => setRentType(t.key)}
-                    className={`rounded-lg px-2.5 py-1 whitespace-nowrap ${
-                      rentType === t.key
-                        ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {notice && !panelOpen && (
-            <p role="status" className={`${floating} px-3 py-2 text-sm`}>
-              {notice}
-            </p>
-          )}
-        </div>
-
-        {showChoropleth && (
-          <div
-            className={`pointer-events-none absolute bottom-16 left-3 md:bottom-12 ${panelOpen ? "hidden md:block" : ""}`}
-          >
-            <DistrictLegend range={range} rentType={rentType} />
-          </div>
-        )}
+        <MapSidebar
+          countyName={view.county?.name ?? null}
+          countySlug={countySlug}
+          onCountyChange={(slug) => router.push(slug ? `/map?county=${slug}` : "/map")}
+          hasData={showChoropleth}
+          districts={countyDistricts}
+          selectedDistrict={selectedDistrictName}
+          onDistrictChange={(name) =>
+            setPanel({ kind: "place", district: name, villageId: null, zoom: true })
+          }
+          rentType={rentType}
+          onRentTypeChange={setRentType}
+          range={range}
+          queryParam={queryParam}
+          notice={panelOpen ? null : notice}
+          panelOpen={panelOpen}
+        />
         {showChoropleth && !panelOpen && (
           <button
             type="button"
             onClick={() => setPanel({ kind: "county" })}
-            className="absolute right-3 bottom-16 md:bottom-12 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white shadow-md hover:bg-zinc-700"
+            className="group absolute right-4 bottom-[calc(42dvh+0.75rem)] flex items-center gap-2 rounded-full bg-[#202020] px-5 py-3 text-sm font-medium text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-black md:bottom-6"
           >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-2" strokeLinecap="round">
+              <path d="M4 20V11M10 20V5M16 20v-7M22 20H2" />
+            </svg>
             比較租金
           </button>
         )}

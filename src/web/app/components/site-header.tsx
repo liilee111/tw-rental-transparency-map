@@ -27,7 +27,7 @@ export function SiteHeader() {
               aria-current={active ? "page" : undefined}
               className={`rounded-md px-2 py-1.5 whitespace-nowrap sm:px-3 ${
                 active
-                  ? "bg-zinc-100 font-medium dark:bg-zinc-800"
+                  ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
                   : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
               }`}
             >
