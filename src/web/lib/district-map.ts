@@ -194,6 +194,13 @@ export function boundariesBounds(): [[number, number], [number, number]] | null 
   );
 }
 
+/** 某行政區的範圍，用於搜尋或選取行政區時移動鏡頭。 */
+export function districtBounds(name: string): [[number, number], [number, number]] | null {
+  const g = districtShapes.find((f) => f.properties.name === name)?.geometry;
+  if (!g) return null;
+  return boundsOf(g.type === "Polygon" ? g.coordinates : g.coordinates.flat());
+}
+
 /** 某里的範圍，用於從下拉選單選里時移動鏡頭。 */
 export function villageBounds(id: number): [[number, number], [number, number]] | null {
   const g = villageShapes.get(id);

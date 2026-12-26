@@ -6,6 +6,7 @@ import {
   findPropertyByAddress,
   getPropertiesInCounty,
   resolveCountyFromAddress,
+  resolvePlaceFromAddress,
 } from "./address-search.ts";
 import type { Property } from "./properties.ts";
 
@@ -90,4 +91,28 @@ test("縣市 slug 都存在於縣市清單", () => {
   for (const p of FIXTURES) {
     assert.ok(slugs.has(p.countySlug), p.id);
   }
+});
+
+test("開頭有郵遞區號時仍可判斷縣市", () => {
+  assert.equal(countySlug("104臺北市中山區某路1號"), "taipei");
+});
+
+test("從地址找出行政區與里", () => {
+  const districts = [{ name: "中山區" }, { name: "萬華區" }, { name: "內湖區" }];
+  const villages = [
+    { name: "中吉里", district: "中山區" },
+    { name: "中央里", district: "中山區" },
+    { name: "中央里", district: "內湖區" },
+  ];
+  const place = (q: string) => {
+    const r = resolvePlaceFromAddress(q, districts, villages);
+    return r && [r.district, r.village?.name ?? null];
+  };
+  assert.deepEqual(place("台北市中山區某路100號"), ["中山區", null]);
+  assert.deepEqual(place("臺北市中山區中吉里某路1號"), ["中山區", "中吉里"]);
+  assert.deepEqual(place("臺北市中吉里"), ["中山區", "中吉里"]);
+  assert.deepEqual(place("臺北市內湖區中央里"), ["內湖區", "中央里"]);
+  assert.equal(place("臺北市中央里"), null); // 兩區都有
+  assert.deepEqual(place("臺北市萬華區中吉里"), ["萬華區", null]); // 區與里不符
+  assert.equal(place("臺北市某路1號"), null);
 });

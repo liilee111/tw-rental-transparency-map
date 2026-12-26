@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo } from "react";
 import type { DistrictArea, VillageArea } from "@/lib/areas";
-import { BUILDING_CAP, GENERATED_ON, MIN_SAMPLE, STAT_PERIOD } from "@/lib/areas";
+import { MIN_SAMPLE } from "@/lib/areas";
 import {
   formatNumber,
   formatPing,
@@ -35,6 +35,10 @@ export function RentCheck({
   districtName,
   villageId,
   rentType,
+  rentInput,
+  pingInput,
+  onRentInput,
+  onPingInput,
   onDistrictChange,
   onVillageChange,
 }: {
@@ -43,11 +47,14 @@ export function RentCheck({
   districtName: string | null;
   villageId: number | null;
   rentType: RentType;
+  /** 輸入值由上層保管，關閉面板或換地點時不會消失。 */
+  rentInput: string;
+  pingInput: string;
+  onRentInput: (value: string) => void;
+  onPingInput: (value: string) => void;
   onDistrictChange: (name: string) => void;
   onVillageChange: (id: number | null) => void;
 }) {
-  const [rentInput, setRentInput] = useState("");
-  const [pingInput, setPingInput] = useState("");
   const ids = useId();
 
   const district = districts.find((d) => d.name === districtName) ?? null;
@@ -87,7 +94,7 @@ export function RentCheck({
           這個租金落在市場什麼位置？
         </h2>
         <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-          輸入月租金和坪數，以<strong>每坪租金</strong>和附近<strong>{typeLabel}</strong>的實價登錄成交紀錄比較。房屋類型可在地圖上方切換。
+          輸入月租金和坪數，以<strong>每坪租金</strong>和附近<strong>{typeLabel}</strong>的實價登錄成交紀錄比較。房屋類型可在地圖上切換。
         </p>
       </div>
 
@@ -129,11 +136,6 @@ export function RentCheck({
             })}
           </select>
         </label>
-        {area?.scope === "pooled" && (
-          <p className="col-span-2 text-xs text-zinc-600 dark:text-zinc-400">
-            {area.name}的{typeLabel}紀錄較少，會與相鄰 {area.neighboursUsed} 里合併計算（地圖上的虛線範圍）。
-          </p>
-        )}
         <label className="flex flex-col gap-1 text-xs">
           月租金（元）
           <input
@@ -141,7 +143,7 @@ export function RentCheck({
             inputMode="numeric"
             placeholder="例如 18000"
             value={rentInput}
-            onChange={(e) => setRentInput(e.target.value)}
+            onChange={(e) => onRentInput(e.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-xs">
@@ -151,7 +153,7 @@ export function RentCheck({
             inputMode="decimal"
             placeholder="例如 8"
             value={pingInput}
-            onChange={(e) => setPingInput(e.target.value)}
+            onChange={(e) => onPingInput(e.target.value)}
           />
         </label>
       </div>
@@ -207,39 +209,12 @@ export function RentCheck({
                   </span>
                 )}
               </dd>
-              <dt className="text-zinc-600 dark:text-zinc-400">資料期間</dt>
-              <dd>
-                {STAT_PERIOD.from} ～ {STAT_PERIOD.to}（{STAT_PERIOD.months} 個月）
-              </dd>
-              <dt className="text-zinc-600 dark:text-zinc-400">資料來源</dt>
-              <dd>
-                內政部實價登錄的成交租金，不含網路刊登
-                <span className="block text-zinc-600 dark:text-zinc-400">
-                  {GENERATED_ON} 整理
-                </span>
-              </dd>
             </dl>
 
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               這是市場比較，不代表租金是否公平，也不代表較便宜就較划算。
             </p>
 
-            <details className="text-xs">
-              <summary className="cursor-pointer font-medium">了解計算方式</summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-zinc-600 dark:text-zinc-400">
-                <li>
-                  你的每坪租金：NT$ {formatNumber(rent)} ÷ {ping} 坪。
-                </li>
-                <li>
-                  同一棟建物最多計 {BUILDING_CAP} 筆的權重，避免單一建物左右結果；社會住宅包租代管不列入。
-                </li>
-                <li>
-                  坪數以實價登錄的「建物總面積」計，整層出租可能含公設。若你輸入的坪數不含公設，每坪租金會偏高。
-                </li>
-                <li>若你輸入的是刊登租金，可能與成交租金有差距。</li>
-                <li>樓層、屋齡、設備、是否含管理費都會影響租金，這裡沒有調整。</li>
-              </ul>
-            </details>
           </div>
         )}
       </div>

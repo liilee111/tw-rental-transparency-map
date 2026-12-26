@@ -29,7 +29,8 @@ export function resolveCountyFromAddress(
   query: string,
   counties: readonly County[] = COUNTIES,
 ): County | null {
-  const q = normalize(query);
+  // 去掉開頭的郵遞區號，例如「104臺北市…」
+  const q = normalize(query).replace(/^\d+/, "");
   if (q === "") return null;
 
   // 1. 完整名稱或別名開頭：取最長的符合者（避免短名稱搶先）
@@ -58,4 +59,26 @@ export function getPropertiesInCounty(
   properties: readonly Property[] = PROPERTIES,
 ): Property[] {
   return properties.filter((p) => p.countySlug === countySlug);
+}
+
+/**
+ * 從地址文字找出行政區與里。只比對文字，不做地理編碼，也不把地址傳到外部服務。
+ *
+ * - 地址寫了行政區 → 該行政區；另外寫了該區的里 → 同時回傳里。
+ * - 只寫了里 → 里名在該縣市只有一個時才採用（例如「中央里」有兩個，回傳 null）。
+ */
+export function resolvePlaceFromAddress<V extends { name: string; district: string }>(
+  query: string,
+  districts: readonly { name: string }[],
+  villages: readonly V[],
+): { district: string; village: V | null } | null {
+  const q = normalize(query);
+  const district = districts.find((d) => q.includes(normalize(d.name)));
+  const rest = district ? q.slice(q.indexOf(normalize(district.name)) + normalize(district.name).length) : q;
+  const matches = villages.filter(
+    (v) => (!district || v.district === district.name) && rest.includes(normalize(v.name)),
+  );
+  const village = matches.length === 1 ? matches[0] : null;
+  if (district) return { district: district.name, village };
+  return village ? { district: village.district, village } : null;
 }

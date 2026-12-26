@@ -7,10 +7,9 @@ export function PropertyPanel({ property }: { property: Property }) {
   return (
     <section aria-labelledby="property-heading" className="flex flex-col gap-4">
       <div>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">建物資訊</p>
-        <h2 id="property-heading" className="mt-1 text-lg font-semibold">
+        <h3 id="property-heading" className="text-lg font-semibold">
           {property.address}
-        </h2>
+        </h3>
       </div>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
