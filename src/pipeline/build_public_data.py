@@ -1,10 +1,8 @@
 """Build the public JSON the website reads (government data only).
 
-Inputs (from the earlier steps; none are committed):
-    data/processed/rmfi_primary_b.csv          cleaned 實價登錄 leases (clean_rental_b.py)
-    data/processed/window_b.json               statistics window (clean_rental_b.py)
-    data/processed/transaction_index_b.csv     provisional facet scores (calculate_transaction_index.py)
-    data/processed/lease_village_b.csv         each lease's house-number match and 村里 (build_village_data.py)
+Inputs (none are committed):
+    data/db/tw_rental.sqlite                   built by build_db.py from the stage outputs:
+                                               rmfi_primary, transaction_index, lease_village_match, pipeline_meta
     data/processed/taipei-villages.geojson     村里 polygons with neighbours (build_village_data.py)
 
 Outputs (committed static files for the website):
@@ -29,10 +27,10 @@ Usage:
 """
 
 import argparse
-import csv
 import datetime as dt
 import json
 import re
+import sqlite3
 import statistics
 import sys
 from collections import defaultdict
@@ -40,6 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED = ROOT / "data/processed"
+DB_PATH = ROOT / "data/db/tw_rental.sqlite"  # built by build_db.py
 MIN_SAMPLE = 10  # PoC threshold; methodology value is 30 (see docs/methodology.md §5)
 MIN_BUILDINGS = 3
 BUILDING_CAP = 3
@@ -133,21 +132,31 @@ def simplify_ring(ring):
     return [[round(x, 5), round(y, 5)] for x, y in out]
 
 
+def load_table(conn, name):
+    """All rows of a table as dicts of strings, in the order they were imported (same as the CSV row order)."""
+    cur = conn.execute(f'SELECT * FROM "{name}" ORDER BY rowid')
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, row)) for row in cur]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--web-data", default=str(ROOT / "src" / "web" / "data" / "generated"))
+    ap.add_argument("--db", default=str(DB_PATH), help="SQLite database built by build_db.py")
     args = ap.parse_args()
     out_dir = Path(args.web_data)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    win = json.loads((PROCESSED / "window_b.json").read_text(encoding="utf-8"))
+    conn = sqlite3.connect(Path(args.db).resolve().as_uri() + "?mode=ro", uri=True)
+    win = json.loads(conn.execute("SELECT value FROM pipeline_meta WHERE key = 'window_b'").fetchone()[0])
     as_of = dt.date.fromisoformat(win["asOf"])
     window_start = dt.date.fromisoformat(win["windowStart"])
     quarters = "、".join(re.sub(r"-rental-records\.(csv|xml)$", "", f) for f in win["sourceFiles"])
 
-    primary = list(csv.DictReader(open(PROCESSED / "rmfi_primary_b.csv", encoding="utf-8", newline="")))
-    index = {r["record_id"]: r for r in csv.DictReader(open(PROCESSED / "transaction_index_b.csv", encoding="utf-8", newline=""))}
-    placed = {r["record_id"]: r for r in csv.DictReader(open(PROCESSED / "lease_village_b.csv", encoding="utf-8", newline=""))}
+    primary = load_table(conn, "rmfi_primary")
+    index = {r["record_id"]: r for r in load_table(conn, "transaction_index")}
+    placed = {r["record_id"]: r for r in load_table(conn, "lease_village_match")}
+    conn.close()
     villages_fc = json.loads((PROCESSED / "taipei-villages.geojson").read_text(encoding="utf-8"))
 
     village_id = {(f["properties"]["district"], f["properties"]["name"]): f["properties"]["id"]

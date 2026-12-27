@@ -5,7 +5,8 @@
 #   1. clean_rental_b.py               cleaning, exclusions, social-housing flag, statistics window
 #   2. calculate_transaction_index.py  provisional facet scores (window records)
 #   3. build_village_data.py           match lease addresses to house numbers and 村里 (match report)
-#   4. build_public_data.py            website JSON (src/web/data/generated/)
+#   4. build_db.py                     SQLite working database (data/db/tw_rental.sqlite)
+#   5. build_public_data.py            website JSON (src/web/data/generated/), read from the database
 #
 # Inputs (not committed; see data/README):
 #   data/raw/*-rental-records.csv                 every quarterly 實價登錄 租賃 file for 臺北市
@@ -30,5 +31,7 @@ python3 -I src/pipeline/calculate_transaction_index.py --out data/processed \
 
 python3 -I src/pipeline/build_village_data.py > /dev/null
 echo "village match report: data/processed/village_report.md"
+
+python3 -I src/pipeline/build_db.py
 
 python3 -I src/pipeline/build_public_data.py
