@@ -35,11 +35,24 @@ shasum -a 256 data/raw/*-rental-records.csv data/raw/*.CSV
 | `2026Q2-rental-records.csv` | `532bb0155886e481c174bc7228044087992e61ca093fe4ac4950763980028f8c` |
 | `臺北市門牌位置數值資料_20261202.CSV` | `d9f15cd5e77e19bd21dea5e87876fc140a48248b68c987ce565806effce42beb` |
 
-## 2. 重建步驟
+## 2. 更新流程（目前採用：本機建置，提交 JSON）
+
+1. 把新的季度 CSV 放入 `data/raw/`，並更新本文件中的雜湊值清單。
+2. 在本機執行管線（見下方「重建步驟」）。
+3. 確認 `build_public_data.py` 通過公開輸出檢查，並檢視 `src/web/data/generated/` 的變更。
+4. 只提交 `src/web/data/generated/` 內的 JSON 與文件變更。`data/` 不提交。
+5. 推送後由網站主機部署。主機不執行管線，也不需要資料庫或金鑰。
+
+之後若改為伺服器自動建置，需另外決定金鑰如何在排程環境中保存。
+
+### 2.1 重建步驟
 
 ```bash
 # 1. 安裝 Python 相依套件（只需要一次）
 pip install -r requirements.txt
+
+# 1b. 建立加密金鑰（只需一次；寫入 .env，不會覆寫既有金鑰）
+python3 -I src/pipeline/privacy.py --init
 
 # 2. 確認 data/raw/ 內的檔案與上表的雜湊值相同
 
@@ -75,7 +88,9 @@ bash src/pipeline/run_public_pipeline.sh 12       # 或指定月數
 
 匯入時會檢查：`raw_rental_records` 與 `rental_clean` 的資料列數相同，且 `rmfi_primary` 的每筆資料在 `transaction_index` 與 `lease_village_match` 中都有對應列。檢查失敗時，建置會停止，不會產生不完整的資料庫。
 
-重建的資料庫內容是確定的：同樣的輸入會產生相同的資料表內容。
+敏感欄位以應用層加密儲存（見 [docs/privacy.md](../docs/privacy.md)），因此每次建置的密文不同；解密後的內容對同樣的輸入是相同的。
+
+沒有 `.env` 金鑰或金鑰不符時，建置會停止，不會寫出不完整或明文的資料庫。
 
 ## 4. 驗證
 
@@ -83,7 +98,14 @@ bash src/pipeline/run_public_pipeline.sh 12       # 或指定月數
 - 比對方式：`cmp` 比對 `areas.json`、`taipei-districts.json`、`taipei-villages.json`。
 - 統計方法（加權中位數與 P25／P75）仍在 Python 中計算，未改用 SQL 視窗函數。
 
-## 5. 注意事項
+## 5. 隱私
+
+- `data/raw/` 與 `data/db/` 含完整門牌，不提交到 git，備份時必須加密。
+- 金鑰在 `.env`（已列入 `.gitignore`），請另外備份金鑰。遺失金鑰時，用 `data/raw/` 重建即可，但需要新的金鑰。
+- 管線結束時會刪除含明文地址的中間 CSV（`rental_b_all_with_flags.csv`、`rmfi_primary_b.csv`、`lease_village_b.csv`）。
+- 完整說明見 [docs/privacy.md](../docs/privacy.md)。
+
+## 6. 注意事項
 
 - **最低樣本數：程式碼使用 10，方法文件（`docs/methodology.md` §5）為 30。** 在決定之前維持 10，這會影響網站上公開顯示的數字，需另行決定。
   - 實際門檻（10）：`build_public_data.py`（`MIN_SAMPLE`，網站統計與 `areas.json` 的 `minSample`）、`build_village_data.py`（`MIN_SAMPLE`，村里比較）、`clean_rental_b.py`（`MIN_SAMPLE`，報告用）、`clean_listings_a.py`（`MIN_SAMPLE`）、`calculate_transaction_index.py` 與 `calculate_rmfi_facets.py`（`MIN_COMPARABLE`，暫定分數的比較組）。

@@ -171,6 +171,15 @@ def point_in_poly(x, y, rings):
     return sum(point_in_ring(x, y, r) for r in rings) % 2 == 1
 
 
+MASK_ROAD = re.compile(r"^(?:臺北市)?(?:[^區]{1,3}區)?(?:臺北市)?(?:[^區]{1,3}區)?(.+?(?:路|街|大道)(?:[一二三四五六七八九十]+段)?)")
+
+
+def mask_address(addr):
+    """Report-only masking: keep the road name, hide the house number. Full addresses stay in the database."""
+    m = MASK_ROAD.match(norm(addr))
+    return m.group(1) + "（號碼已遮罩）" if m else "（地址已遮罩）"
+
+
 def main():
     addr_files = sorted(glob.glob(str(ROOT / "data/raw/臺北市門牌位置數值資料_*.CSV")))
     if not addr_files:
@@ -354,7 +363,7 @@ def main():
         lines.append(f"| {lv} | {levels[lv]:,} | {levels[lv] / n:.1%} |")
     lines.append(f"\n- 門牌所屬行政區與租賃資料的鄉鎮市區不同：{district_mismatch} 筆")
     lines.append("\n未對應範例：\n")
-    lines += [f"- `{a}`" for a in fails[:15]]
+    lines += [f"- `{mask_address(a)}`" for a in fails[:15]]
     lines.append(f"\n## 2. 各類型的村里樣本數（每坪租金，最低 {MIN_SAMPLE} 筆）\n")
     lines.append("| 類型 | 已對應筆數 | 里的樣本數中位數 | 足夠的里（單獨） | 涵蓋的租賃（單獨） | 足夠的里（含相鄰里合併） | 涵蓋的租賃（含合併） |")
     lines.append("|---|---:|---:|---:|---:|---:|---:|")

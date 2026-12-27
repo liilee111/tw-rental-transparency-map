@@ -34,4 +34,8 @@ echo "village match report: data/processed/village_report.md"
 
 python3 -I src/pipeline/build_db.py
 
+# The stage CSVs above hold full addresses in plain text. The database now holds them encrypted,
+# so the plain-text copies are removed. They are regenerated on the next run.
+rm -f data/processed/rental_b_all_with_flags.csv data/processed/rmfi_primary_b.csv data/processed/lease_village_b.csv
+
 python3 -I src/pipeline/build_public_data.py

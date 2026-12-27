@@ -31,6 +31,9 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, so add this folder explicitly
+import privacy  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 PROCESSED = ROOT / "data" / "processed"
@@ -70,7 +73,19 @@ def read_text_csv(path: Path, encoding: str) -> tuple[pd.DataFrame, int]:
     return df.reset_index(drop=True), skipped
 
 
+def protect(table: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Encrypt the sensitive columns of a table (see privacy.SENSITIVE_COLUMNS). Other columns are untouched."""
+    df = df.copy()
+    for col in privacy.SENSITIVE_COLUMNS.get(table, []):
+        if col not in df.columns:
+            raise SystemExit(f"{table}: expected sensitive column {col!r} is missing")
+        cache: dict[str, str] = {}  # addresses repeat a lot; encrypt each distinct value once
+        df[col] = df[col].map(lambda v: cache[v] if v in cache else cache.setdefault(v, privacy.encrypt(v)))
+    return df
+
+
 def import_frame(conn, table: str, df: pd.DataFrame, source: str, digest: str, log: list) -> None:
+    df = protect(table, df)
     df.to_sql(table, conn, if_exists="replace", index=False, chunksize=10000)
     if table in UNIQUE_RECORD_ID:
         conn.execute(f'CREATE UNIQUE INDEX "ux_{table}_record_id" ON "{table}" (record_id)')
@@ -95,7 +110,7 @@ def build(db_path: Path) -> None:
             raw_frames.append(df)
             log.append(("raw_rental_records", path.name, sha256(path), len(df)))
             print(f"  {path.name:<30} {len(df):>8} data rows  ({skipped} English header row skipped)")
-        raw_all = pd.concat(raw_frames, ignore_index=True)
+        raw_all = protect("raw_rental_records", pd.concat(raw_frames, ignore_index=True))
         raw_all.to_sql("raw_rental_records", conn, if_exists="replace", index=False, chunksize=10000)
         print(f"  {'raw_rental_records':<22} {len(raw_all):>8} rows total")
 

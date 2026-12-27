@@ -36,6 +36,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I, so add this folder explicitly
+import privacy  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED = ROOT / "data/processed"
 DB_PATH = ROOT / "data/db/tw_rental.sqlite"  # built by build_db.py
@@ -46,6 +49,26 @@ METHOD_VERSION = "0.3"
 COUNTY_SLUG = "taipei"  # matches lib/counties.ts for 臺北市
 CATEGORY_LABEL = {"套房": "套房", "雅房": "雅房", "其他": "整棟／整戶及其他"}
 SIMPLIFY_TOLERANCE = 0.00003  # degrees, about 3 m
+
+
+# Keys and text patterns that must never appear in the public JSON.
+FORBIDDEN_KEYS = {"lng", "lat", "address", "record_id", "土地位置建物門牌", "備註", "編號",
+                  "街路段", "巷", "弄", "號", "橫座標", "縱座標"}
+ADDRESS_TEXT = re.compile(r"\d+\s*(號|巷|弄)|\d+之\d+|(路|街|大道)\s*\d")
+
+
+def check_public_safe(name, obj, path="$"):
+    """Stop the build if a public export contains a forbidden key or an address-like string."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in FORBIDDEN_KEYS:
+                raise SystemExit(f"{name}: forbidden key {k!r} at {path}")
+            check_public_safe(name, v, f"{path}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            check_public_safe(name, v, f"{path}[{i}]")
+    elif isinstance(obj, str) and ADDRESS_TEXT.search(obj):
+        raise SystemExit(f"{name}: address-like text at {path}: {obj[:40]!r}")
 
 
 def weighted_quantile(pairs, q):
@@ -155,7 +178,13 @@ def main():
 
     primary = load_table(conn, "rmfi_primary")
     index = {r["record_id"]: r for r in load_table(conn, "transaction_index")}
-    placed = {r["record_id"]: r for r in load_table(conn, "lease_village_match")}
+    placed = {}
+    for r in load_table(conn, "lease_village_match"):
+        # Coordinates are encrypted in the database. Decrypt only what is used here, in memory,
+        # to group leases into buildings. Nothing decrypted is written to the public JSON.
+        if r["lng"]:
+            r["lng"], r["lat"] = privacy.decrypt(r["lng"]), privacy.decrypt(r["lat"])
+        placed[r["record_id"]] = r
     conn.close()
     villages_fc = json.loads((PROCESSED / "taipei-villages.geojson").read_text(encoding="utf-8"))
 
@@ -293,8 +322,11 @@ def main():
         ],
     }
 
+    check_public_safe("areas.json", areas)
     (out_dir / "areas.json").write_text(json.dumps(areas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    check_public_safe("taipei-villages.json", web_villages)
     (out_dir / "taipei-villages.json").write_text(json.dumps(web_villages, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    check_public_safe("sources.json", sources)
     (out_dir / "sources.json").write_text(json.dumps(sources, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"window={len(window)} market={n_market} social_excluded={n_social} market_placed_in_village={n_placed}")
