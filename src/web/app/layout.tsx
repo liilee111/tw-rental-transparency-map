@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SiteHeader } from "./components/site-header";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,8 +13,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-Hant" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">
+    // 瀏覽器擴充功能常在 React 載入前替 <html>、<body> 加上屬性，造成 hydration 警告。
+    // suppressHydrationWarning 只忽略這兩個元素本身的屬性差異，內部元件的錯誤仍會顯示。
+    <html lang="zh-Hant" className="h-full antialiased" suppressHydrationWarning>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        <SiteHeader />
         {children}
       </body>
     </html>

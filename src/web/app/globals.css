@@ -33,3 +33,134 @@ body {
 .font-data {
   font-family: "IBM Plex Mono", monospace;
 }
+
+/* 租金地圖：縮放按鈕與資訊卡（只影響 .rental-map 內的 MapLibre 控制項，不改地圖本身） */
+.rental-map .maplibregl-ctrl-group {
+  border: none;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  overflow: hidden;
+}
+.rental-map .maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+}
+.rental-map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid #e4e4e7;
+}
+.rental-map .maplibregl-popup-content {
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.14);
+  color: #202020;
+}
+.rental-map .maplibregl-popup-tip {
+  border-top-color: #ffffff;
+  border-bottom-color: #ffffff;
+}
+
+/* 人物可以被滑過（首頁的內嵌 SVG 整體不接收滑鼠事件） */
+.char-hit {
+  pointer-events: auto;
+}
+
+/* 首頁動畫。只使用 transform 與 opacity，不改變版面；減少動態效果的使用者會看到靜態頁面。 */
+@media (prefers-reduced-motion: no-preference) {
+  .enter-fade {
+    animation: enter-fade 0.9s ease-out both;
+  }
+  .enter-up {
+    animation: enter-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .enter-scene {
+    animation: enter-fade 1.2s ease-out 0.2s both;
+  }
+  @keyframes enter-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes enter-up {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* 台灣輪廓閃爍：幾次明顯的熄滅與閃亮，之間回到原本的透明度（約 14 秒一個循環） */
+  .taiwan-flicker {
+    animation: taiwan-flicker 14s linear infinite;
+  }
+  @keyframes taiwan-flicker {
+    0%, 100% { opacity: 0.16; }
+    4% { opacity: 0.16; }
+    4.5% { opacity: 0.02; }
+    6.5% { opacity: 0.02; }
+    7% { opacity: 0.38; }
+    8.5% { opacity: 0.16; }
+    30% { opacity: 0.16; }
+    31% { opacity: 0.4; }
+    32% { opacity: 0.04; }
+    33.5% { opacity: 0.36; }
+    35% { opacity: 0.16; }
+    62% { opacity: 0.16; }
+    63% { opacity: 0.03; }
+    64.5% { opacity: 0.03; }
+    65% { opacity: 0.16; }
+  }
+
+  /* 搜尋鈕的放大鏡：滑過時微微傾斜，像在搜尋 */
+  .search-glass {
+    transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .group:hover .search-glass {
+    transform: rotate(-14deg) scale(1.08);
+  }
+
+  /* 植物輕輕搖擺（從底部為軸，幅度很小） */
+  .plant-sway {
+    transform-origin: 50% 100%;
+    animation: plant-sway 7s ease-in-out infinite;
+  }
+  @keyframes plant-sway {
+    0%, 100% { transform: rotate(-1.5deg); }
+    50% { transform: rotate(1.5deg); }
+  }
+
+  /* 翅膀飛過天際線：大部分時間在畫面外，約 22% 的時間飛過（循環），兩組錯開 */
+  .wings-fly {
+    animation: wings-fly 30s linear infinite;
+  }
+  .wings-fly-b {
+    animation-delay: -13s;
+  }
+  @keyframes wings-fly {
+    0% { transform: translate(-90px, 0); }
+    22% { transform: translate(1740px, 0); }
+    100% { transform: translate(1740px, 0); }
+  }
+  /* 手機上搜尋卡片佔滿中間，翅膀會被遮住，因此不顯示 */
+  @media (max-width: 767px) {
+    .wings-fly {
+      display: none;
+    }
+  }
+
+  /* 人物輕微浮動（上下 3 單位，約 4.6 秒一個循環） */
+  .char-bob {
+    animation: char-bob 4.6s ease-in-out infinite;
+  }
+  .char-bob-b {
+    animation-duration: 5.2s;
+    animation-delay: -2s;
+  }
+  @keyframes char-bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+  }
+  /* 滑過人物：輕輕跳起（只移動圖片，不變形） */
+  .char-img {
+    transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .char-hit:hover .char-img {
+    transform: translateY(-6px);
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as maplibregl from "maplibre-gl";
@@ -9,6 +9,7 @@ import {
   findPropertyByAddress,
   getPropertiesInCounty,
   resolveCountyFromAddress,
+  resolvePlaceFromAddress,
 } from "@/lib/address-search";
 import { COUNTIES, getCountyBySlug, type County } from "@/lib/counties";
 import {
@@ -19,11 +20,106 @@ import {
   TAIWAN_BOUNDS,
   TILE_STYLE_URL,
 } from "@/lib/map-config";
+import { viewLimits } from "@/lib/map-limits";
+import { PROPERTIES, type Property } from "@/lib/properties";
 import {
-  SAMPLE_PROPERTIES,
-  type Property,
-} from "@/lib/sample-properties";
+  getDistrict,
+  getDistrictsForCounty,
+  getVillagesForCounty,
+  type DistrictArea,
+  type VillageArea,
+} from "@/lib/areas";
+import {
+  boundariesBounds,
+  buildDistrictFeatures,
+  buildVillageFeatures,
+  colorExpression,
+  colorRange,
+  districtBounds,
+  formatNumber,
+  formatWan,
+  pingMedian,
+  rentTypeLabel,
+  villageBounds,
+  type RentType,
+} from "@/lib/district-map";
 import { PropertyPanel } from "./property-panel";
+import { DistrictPanel } from "./district-panel";
+import { MapSidebar } from "./map-sidebar";
+import { RentCheck } from "./rent-check";
+
+const NO_DISTRICTS: readonly DistrictArea[] = [];
+const NO_VILLAGES: readonly VillageArea[] = [];
+
+const DISTRICT_SOURCE = "districts";
+const DISTRICT_LINE = "district-line";
+const DISTRICT_SELECTED = "district-selected";
+const DISTRICT_LABEL = "district-label";
+const VILLAGE_SOURCE = "villages";
+const VILLAGE_FILL = "village-fill";
+const VILLAGE_LINE = "village-line";
+const VILLAGE_POOL = "village-pool";
+const VILLAGE_SELECTED = "village-selected";
+const VILLAGE_LABEL = "village-label";
+const AREA_LAYERS = [
+  VILLAGE_FILL,
+  VILLAGE_LINE,
+  DISTRICT_LINE,
+  DISTRICT_SELECTED,
+  VILLAGE_POOL,
+  VILLAGE_SELECTED,
+  VILLAGE_LABEL,
+  DISTRICT_LABEL,
+];
+/** 這個縮放等級以上才顯示里名，以下顯示行政區名。 */
+const VILLAGE_LABEL_ZOOM = 13;
+/** 縮小到這個等級以下就隱藏行政區名與里界，避免文字和線條擠成一團。手機的全市畫面約為 9.7～10。 */
+const DISTRICT_LABEL_MIN_ZOOM = 9.5;
+/** 從上面的等級開始淡出，到這個等級以下整個區域圖層（顏色、界線、滑過與點擊）都不顯示。 */
+const AREA_MIN_ZOOM = 9;
+/** 隨縮放淡出的不透明度。 */
+const fadeIn = (opacity: number): maplibregl.ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  AREA_MIN_ZOOM,
+  0,
+  DISTRICT_LABEL_MIN_ZOOM,
+  opacity,
+];
+/** 全台總覽四周的留白（像素）。 */
+const OVERVIEW_PADDING = 24;
+const CITY_BOUNDS = boundariesBounds();
+
+/** 顯示全市。小螢幕要避開上方的搜尋列與下方的圖例，且不能縮到區域顏色淡出的等級。 */
+function fitCity(map: maplibregl.Map) {
+  if (!CITY_BOUNDS) return;
+  const { clientWidth: w, clientHeight: h } = map.getContainer();
+  // 桌面版左側有探索側邊欄（約 400px），地圖中心要避開它
+  const padding =
+    w < 768
+      ? { top: 24, bottom: Math.round(h * 0.42) + 12, left: 16, right: 16 }
+      : { top: 48, bottom: 48, left: 440, right: 48 };
+  const camera = map.cameraForBounds(CITY_BOUNDS, { padding });
+  if (!camera) return;
+  map.easeTo({
+    ...camera,
+    zoom: Math.max(camera.zoom ?? 0, DISTRICT_LABEL_MIN_ZOOM + 0.1),
+    duration: 1000,
+  });
+}
+
+/** 右側面板：關閉、縣市總覽（可直接比較租金），或某個行政區／里。 */
+type Panel =
+  | { kind: "closed" }
+  | { kind: "county" }
+  | {
+      kind: "place";
+      district: string;
+      villageId: number | null;
+      /** 鏡頭移到該處（搜尋或下拉選單）；地圖上點選的則只在看不到時才移動。 */
+      zoom: boolean;
+    };
 
 /** 地圖畫面的狀態，由網址參數推導：`?county=` 或 `?q=`，兩者都沒有則為全台總覽。 */
 type View = {
@@ -31,7 +127,9 @@ type View = {
   county: County | null;
   /** 地址模式下命中的建物。 */
   property: Property | null;
-  /** 顯示在地圖上方的提示訊息。 */
+  /** 換了網址時面板的初始狀態。 */
+  panel: Panel;
+  /** 搜尋結果的說明。 */
   notice: string | null;
 };
 
@@ -44,35 +142,68 @@ function buildView(countyParam: string | null, queryParam: string | null): View 
       ? getCountyBySlug(property.countySlug) ?? null
       : resolveCountyFromAddress(q);
 
-    let notice: string;
-    if (property) {
-      notice = "已找到此地址的範例資料。";
-    } else if (county) {
-      notice = `查無此地址的資料，改顯示${county.name}的區域。`;
-    } else {
-      notice =
-        "無法辨識此地址所在的縣市，請輸入含縣市的地址，或改用「選擇縣市」。";
+    if (!county) {
+      return {
+        mode: "overview",
+        county: null,
+        property: null,
+        panel: { kind: "closed" },
+        notice: "無法辨識此地址所在的縣市，請輸入含縣市的地址，例如「臺北市中山區…」。",
+      };
     }
 
+    const base = { mode: "address" as const, county, property };
+    if (property) {
+      return { ...base, panel: { kind: "county" }, notice: "已找到此地址的資料。" };
+    }
+    const districts = getDistrictsForCounty(county.slug);
+    if (districts.length === 0) {
+      return { ...base, panel: { kind: "county" }, notice: null };
+    }
+    const place = resolvePlaceFromAddress(q, districts, getVillagesForCounty(county.slug));
+    if (!place) {
+      return {
+        ...base,
+        panel: { kind: "county" },
+        notice: "無法從地址判斷行政區，請在下方選擇，或點選地圖。",
+      };
+    }
     return {
-      mode: county ? "address" : "overview",
-      county,
-      property: property ?? null,
-      notice,
+      ...base,
+      panel: {
+        kind: "place",
+        district: place.district,
+        villageId: place.village?.id ?? null,
+        zoom: true,
+      },
+      notice: place.village
+        ? null
+        : `已依地址定位到${place.district}。選擇里或點選地圖，可以看更精確的範圍。`,
     };
   }
 
   const county = countyParam ? getCountyBySlug(countyParam) ?? null : null;
   if (county) {
-    return { mode: "county", county, property: null, notice: null };
+    const hasData = getDistrictsForCounty(county.slug).length > 0;
+    return {
+      mode: "county",
+      county,
+      property: null,
+      panel: { kind: hasData ? "closed" : "county" },
+      notice: null,
+    };
   }
 
-  return { mode: "overview", county: null, property: null, notice: null };
+  return {
+    mode: "overview",
+    county: null,
+    property: null,
+    panel: { kind: "closed" },
+    notice: null,
+  };
 }
 
-function formatRentLabel(rent: number): string {
-  return `${(rent / 10000).toFixed(1)}萬`;
-}
+const formatRentLabel = formatWan;
 
 function createMarkerElement({
   text,
@@ -117,11 +248,85 @@ export function MapExplorer() {
   const selectedId =
     selection?.key === viewKey ? selection.id : (view.property?.id ?? null);
   const selectedProperty =
-    SAMPLE_PROPERTIES.find((p) => p.id === selectedId) ?? null;
+    PROPERTIES.find((p) => p.id === selectedId) ?? null;
+
+  // 面板狀態以網址為 key：換了搜尋條件就回到該網址的初始狀態
+  const [panelState, setPanelState] = useState<{ key: string; panel: Panel } | null>(null);
+  const panel = panelState?.key === viewKey ? panelState.panel : view.panel;
+  const setPanel = (next: Panel) => {
+    // 空字串＝明確取消，才不會退回網址命中的建物
+    setSelection({ key: viewKey, id: "" });
+    setPanelState({ key: viewKey, panel: next });
+  };
+  // 搜尋說明只在使用者還沒改選其他地點時顯示
+  const notice = panelState?.key === viewKey ? null : view.notice;
+  const panelOpen = panel.kind !== "closed" || selectedProperty !== null;
+  const selectedDistrictName = panel.kind === "place" ? panel.district : null;
+  const countySlug = view.county?.slug ?? null;
+  const selectedDistrict =
+    countySlug && selectedDistrictName
+      ? getDistrict(countySlug, selectedDistrictName)
+      : null;
+  const countyDistricts = useMemo(
+    () => (countySlug ? getDistrictsForCounty(countySlug) : NO_DISTRICTS),
+    [countySlug],
+  );
+
+  const countyVillages = useMemo(
+    () => (countySlug ? getVillagesForCounty(countySlug) : NO_VILLAGES),
+    [countySlug],
+  );
+  const selectedVillage =
+    panel.kind === "place"
+      ? (countyVillages.find((v) => v.id === panel.villageId) ?? null)
+      : null;
+
+  // 地圖目前顯示的房屋類型（類型之間不合併計算）
+  const [rentType, setRentType] = useState<RentType>("套房");
+  const [rentInput, setRentInput] = useState("");
+  const [pingInput, setPingInput] = useState("");
+  const range = useMemo(
+    () => colorRange(countyDistricts, countyVillages, rentType),
+    [countyDistricts, countyVillages, rentType],
+  );
+  const showChoropleth = countyDistricts.length > 0;
+
+  // 選取的里若用了相鄰里合併，地圖上標出合併的範圍
+  const pooledIds = selectedVillage?.byType[rentType]?.sufficient
+    ? null
+    : (selectedVillage?.pooled[rentType]?.villages ?? null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  // 樣式與圖層已載入的地圖。存地圖本身而不是布林值：地圖重建時（例如開發時的 Fast Refresh），
+  // 舊的「已載入」狀態不會被誤用在還沒載入的新地圖上。
+  const [loadedMap, setLoadedMap] = useState<maplibregl.Map | null>(null);
+
+  function selectVillage(v: VillageArea, zoom: boolean) {
+    setPanel({ kind: "place", district: v.district, villageId: v.id, zoom });
+  }
+  // 地圖事件處理器在建立地圖時就註冊，用 ref 取得最新的函式
+  const selectVillageRef = useRef(selectVillage);
+  useEffect(() => {
+    selectVillageRef.current = selectVillage;
+  });
+  const villagesRef = useRef(countyVillages);
+  useEffect(() => {
+    villagesRef.current = countyVillages;
+  }, [countyVillages]);
+
+  // 面板開關會改變地圖大小。MapLibre 預設固定中心點，畫面會跳動；這裡改為固定左上角。
+  const sizeRef = useRef<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    const before = sizeRef.current;
+    if (!map || !before) return;
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    if (w === before.w && h === before.h) return;
+    map.resize();
+    map.panBy([(w - before.w) / 2, (h - before.h) / 2], { duration: 0 });
+  }, [panelOpen]);
 
   // 建立地圖（只做一次）
   useEffect(() => {
@@ -132,13 +337,179 @@ export function MapExplorer() {
       container: containerRef.current,
       style: TILE_STYLE_URL,
       bounds: TAIWAN_BOUNDS,
-      fitBoundsOptions: { padding: 24 },
+      fitBoundsOptions: { padding: OVERVIEW_PADDING },
+      renderWorldCopies: false,
     });
     map.addControl(
       new maplibregl.NavigationControl({ showCompass: false }),
       "top-right",
     );
     mapRef.current = map;
+    const handleSize = () => {
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      sizeRef.current = { w, h };
+      // 最多縮小到看見全台，不顯示其他國家與大陸
+      const limits = viewLimits(TAIWAN_BOUNDS, w, h, OVERVIEW_PADDING);
+      if (limits) {
+        map.setMinZoom(limits.minZoom);
+        map.setMaxBounds(limits.maxBounds);
+      }
+    };
+    handleSize();
+    map.on("resize", handleSize);
+
+    map.on("load", () => {
+      const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+      map.addSource(VILLAGE_SOURCE, { type: "geojson", data: empty });
+      map.addSource(DISTRICT_SOURCE, { type: "geojson", data: empty });
+
+      // 里：顏色只代表價格，樣本不足為灰色。是否合併相鄰里在滑過與面板中說明
+      map.addLayer({
+        id: VILLAGE_FILL,
+        type: "fill",
+        source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
+        paint: {
+          "fill-color": "#d4d4d8",
+          "fill-opacity": fadeIn(0.8),
+        },
+      });
+      map.addLayer({
+        id: VILLAGE_LINE,
+        type: "line",
+        source: VILLAGE_SOURCE,
+        minzoom: DISTRICT_LABEL_MIN_ZOOM,
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.3, 14, 1.2],
+        },
+      });
+      map.addLayer({
+        id: DISTRICT_LINE,
+        type: "line",
+        source: DISTRICT_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
+        paint: {
+          "line-color": "#3f3f46",
+          "line-width": ["interpolate", ["linear"], ["zoom"], AREA_MIN_ZOOM, 0.8, 10, 1.6],
+          "line-opacity": fadeIn(1),
+        },
+      });
+      map.addLayer({
+        id: DISTRICT_SELECTED,
+        type: "line",
+        source: DISTRICT_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
+        filter: ["==", ["get", "name"], ""],
+        paint: { "line-color": "#f59e0b", "line-width": 3.5 },
+      });
+      map.addLayer({
+        id: VILLAGE_POOL,
+        type: "line",
+        source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
+        filter: ["==", ["get", "id"], -1],
+        paint: { "line-color": "#f59e0b", "line-width": 1.5, "line-dasharray": [2, 1.5] },
+      });
+      map.addLayer({
+        id: VILLAGE_SELECTED,
+        type: "line",
+        source: VILLAGE_SOURCE,
+        minzoom: AREA_MIN_ZOOM,
+        filter: ["==", ["get", "id"], -1],
+        paint: { "line-color": "#f59e0b", "line-width": 3.5 },
+      });
+      const labelPaint = {
+        "text-color": "#18181b",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5,
+      };
+      map.addLayer({
+        id: VILLAGE_LABEL,
+        type: "symbol",
+        source: VILLAGE_SOURCE,
+        minzoom: VILLAGE_LABEL_ZOOM,
+        layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
+        paint: labelPaint,
+      });
+      map.addLayer({
+        id: DISTRICT_LABEL,
+        type: "symbol",
+        source: DISTRICT_SOURCE,
+        minzoom: DISTRICT_LABEL_MIN_ZOOM,
+        maxzoom: VILLAGE_LABEL_ZOOM,
+        layout: {
+          "text-field": ["get", "name"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], DISTRICT_LABEL_MIN_ZOOM, 10, 10.4, 12],
+          // 只有 12 個行政區，全部顯示，避免小區（大同、萬華）的標籤被碰撞規則隱藏
+          "text-allow-overlap": true,
+        },
+        paint: labelPaint,
+      });
+
+      // 滑過里：顯示名稱、每坪中位數與紀錄筆數
+      const popup = new maplibregl.Popup({
+        closeButton: false,
+        closeOnClick: false,
+        offset: 10,
+      });
+      map.on("mousemove", VILLAGE_FILL, (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const p = f.properties as {
+          name: string;
+          district: string;
+          median?: number;
+          pooled: number;
+          n: number;
+        };
+        const el = document.createElement("div");
+        el.className = "min-w-[160px] text-[#202020]";
+        const title = document.createElement("div");
+        title.className = "text-sm font-semibold";
+        title.textContent = `${p.district} ${p.name}`;
+        const body = document.createElement("div");
+        body.className = "mt-1";
+        if (p.median === undefined) {
+          body.className = "mt-1 text-sm text-zinc-600";
+          body.textContent = "資料不足，不顯示租金";
+        } else {
+          const value = document.createElement("span");
+          value.className = "text-2xl font-bold text-[#1F6FA8]";
+          value.textContent = formatNumber(p.median);
+          const unit = document.createElement("span");
+          unit.className = "ml-1 text-xs text-zinc-600";
+          unit.textContent = "元/坪・中位數";
+          body.append(value, unit);
+        }
+        const records = document.createElement("div");
+        records.className = "mt-1 text-xs text-zinc-600";
+        records.textContent =
+          p.median === undefined
+            ? "點選可改看行政區行情"
+            : `${p.n} 筆租賃紀錄${p.pooled ? "（含相鄰里）" : ""}`;
+        el.append(title, body, records);
+        popup.setLngLat(e.lngLat).setDOMContent(el).addTo(map);
+      });
+      map.on("mouseleave", VILLAGE_FILL, () => popup.remove());
+
+      // 點擊任一處：選取該處的里（同時選取所屬行政區）
+      map.on("click", VILLAGE_FILL, (e) => {
+        if (e.originalEvent.target !== map.getCanvas()) return;
+        const id = e.features?.[0]?.properties?.id;
+        const v = villagesRef.current.find((x) => x.id === id);
+        if (v) selectVillageRef.current(v, false);
+      });
+      map.on("mouseenter", VILLAGE_FILL, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", VILLAGE_FILL, () => {
+        map.getCanvas().style.cursor = "";
+      });
+
+      setLoadedMap(map);
+    });
 
     return () => {
       map.remove();
@@ -146,13 +517,55 @@ export function MapExplorer() {
     };
   }, []);
 
+  // 里與行政區圖層：資料、顏色、顯示與否
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || map !== loadedMap) return;
+
+    const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+    (map.getSource(VILLAGE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(
+      showChoropleth
+        ? (buildVillageFeatures(countyVillages, rentType) as GeoJSON.FeatureCollection)
+        : empty,
+    );
+    (map.getSource(DISTRICT_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(
+      showChoropleth
+        ? (buildDistrictFeatures(countyDistricts) as GeoJSON.FeatureCollection)
+        : empty,
+    );
+    map.setPaintProperty(
+      VILLAGE_FILL,
+      "fill-color",
+      colorExpression(range) as maplibregl.ExpressionSpecification,
+    );
+    for (const id of AREA_LAYERS) {
+      map.setLayoutProperty(id, "visibility", showChoropleth ? "visible" : "none");
+    }
+  }, [loadedMap, showChoropleth, countyDistricts, countyVillages, rentType, range]);
+
+  // 選取的里外框，以及合併時用到的相鄰里（虛線）
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || map !== loadedMap) return;
+    map.setFilter(DISTRICT_SELECTED, [
+      "==",
+      ["get", "name"],
+      selectedVillage ? "" : (selectedDistrictName ?? ""),
+    ]);
+    map.setFilter(VILLAGE_SELECTED, ["==", ["get", "id"], selectedVillage?.id ?? -1]);
+    map.setFilter(
+      VILLAGE_POOL,
+      pooledIds ? ["in", ["get", "id"], ["literal", pooledIds]] : ["==", ["get", "id"], -1],
+    );
+  }, [loadedMap, selectedVillage, selectedDistrictName, pooledIds]);
+
   // 依搜尋結果移動鏡頭
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (view.mode === "overview" || !view.county) {
-      map.fitBounds(TAIWAN_BOUNDS, { padding: 24, duration: 800 });
+      map.fitBounds(TAIWAN_BOUNDS, { padding: OVERVIEW_PADDING, duration: 800 });
       return;
     }
 
@@ -162,6 +575,10 @@ export function MapExplorer() {
         zoom: PROPERTY_ZOOM,
         duration: 1000,
       });
+    } else if (view.panel.kind === "place") {
+      return; // 由下方的 effect 移到該行政區或里
+    } else if (showChoropleth) {
+      fitCity(map);
     } else {
       map.flyTo({
         center: view.county.center,
@@ -169,7 +586,27 @@ export function MapExplorer() {
         duration: 1000,
       });
     }
-  }, [view]);
+  }, [view, showChoropleth]);
+
+  // 選了地點：搜尋或下拉選單時移過去；地圖上點選時，只有被面板擋到才移動
+  const focusDistrict = selectedDistrictName;
+  const focusVillage = selectedVillage?.id ?? null;
+  const focusZoom = panel.kind === "place" && panel.zoom;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusDistrict) return;
+    const bounds =
+      focusVillage !== null ? villageBounds(focusVillage) : districtBounds(focusDistrict);
+    if (!bounds) return;
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    if (focusZoom) {
+      map.fitBounds(bounds, { padding: Math.min(80, w / 8, h / 8), maxZoom: 15, duration: 800 });
+      return;
+    }
+    const center = new maplibregl.LngLatBounds(bounds).getCenter();
+    const { x, y } = map.project(center);
+    if (x < 40 || x > w - 40 || y < 40 || y > h - 40) map.easeTo({ center, duration: 500 });
+  }, [viewKey, focusDistrict, focusVillage, focusZoom]);
 
   // 繪製標記：全台總覽顯示縣市；縣市模式顯示建物
   useEffect(() => {
@@ -203,6 +640,7 @@ export function MapExplorer() {
     }
 
     if (view.county) {
+      // 縣市模式：里與行政區是地圖圖層（見上方 effect），這裡只放建物標記。
       for (const property of getPropertiesInCounty(view.county.slug)) {
         const el = createMarkerElement({
           text: formatRentLabel(property.listedRentPerMonth),
@@ -220,92 +658,198 @@ export function MapExplorer() {
   }, [view, viewKey, selectedId, router]);
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
-      <nav
-        aria-label="breadcrumb"
-        className="text-sm text-zinc-600 dark:text-zinc-400"
-      >
-        <Link href="/" className="hover:underline">
-          首頁
-        </Link>
-        <span aria-hidden="true"> / </span>
-        {view.county ? (
-          <>
-            <Link href="/map" className="hover:underline">
-              地圖
-            </Link>
-            <span aria-hidden="true"> / </span>
-            <span aria-current="page">{view.county.name}</span>
-          </>
-        ) : (
-          <span aria-current="page">地圖</span>
-        )}
-      </nav>
+    <main className="flex h-[calc(100dvh-3.5rem)] flex-col overflow-hidden md:flex-row">
+      <h1 className="sr-only">租金地圖</h1>
+      <div className="relative min-h-0 min-w-0 flex-1">
+        <div ref={containerRef} role="region" aria-label="租屋資訊地圖" className="rental-map h-full w-full" />
 
-      <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-        目前顯示的是<strong>範例資料</strong>，地址、位置與租金皆非真實。
-      </p>
-
-      {view.notice && (
-        <p
-          role="status"
-          className="rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        >
-          {view.notice}
-        </p>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <div
-          ref={containerRef}
-          role="region"
-          aria-label="租屋資訊地圖"
-          className="h-[60vh] min-h-96 w-full overflow-hidden rounded-xl border border-zinc-300 dark:border-zinc-700"
+        <MapSidebar
+          countyName={view.county?.name ?? null}
+          countySlug={countySlug}
+          onCountyChange={(slug) => router.push(slug ? `/map?county=${slug}` : "/map")}
+          hasData={showChoropleth}
+          districts={countyDistricts}
+          selectedDistrict={selectedDistrictName}
+          onDistrictChange={(name) =>
+            setPanel({ kind: "place", district: name, villageId: null, zoom: true })
+          }
+          rentType={rentType}
+          onRentTypeChange={setRentType}
+          range={range}
+          queryParam={queryParam}
+          notice={panelOpen ? null : notice}
+          panelOpen={panelOpen}
         />
-
-        <aside className="flex flex-col gap-4 rounded-xl border border-zinc-300 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-950">
-          {selectedProperty ? (
-            <PropertyPanel property={selectedProperty} />
-          ) : view.county ? (
-            <section aria-labelledby="county-heading" className="flex flex-col gap-3">
-              <h2 id="county-heading" className="text-lg font-semibold">
-                {view.county.name}
-              </h2>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                此區域有 {getPropertiesInCounty(view.county.slug).length}{" "}
-                筆範例資料。點選地圖上的標記可查看建物資訊。
-              </p>
-            </section>
-          ) : (
-            <section aria-labelledby="county-list-heading" className="flex flex-col gap-3">
-              <h2 id="county-list-heading" className="text-lg font-semibold">
-                選擇縣市
-              </h2>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                點選地圖上的圓點，或從下方列表選擇縣市。
-              </p>
-              <ul className="grid grid-cols-2 gap-2 text-sm">
-                {COUNTIES.map((county) => (
-                  <li key={county.slug}>
-                    <Link
-                      href={`/map?county=${county.slug}`}
-                      className="block rounded-md px-2 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                    >
-                      {county.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {view.mode !== "overview" && (
-            <Link href="/map" className="text-sm font-medium underline">
-              返回全台地圖
-            </Link>
-          )}
-        </aside>
+        {showChoropleth && !panelOpen && (
+          <button
+            type="button"
+            onClick={() => setPanel({ kind: "county" })}
+            aria-label="比較租金"
+            className="group absolute right-4 bottom-[calc(42dvh+0.75rem)] flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#171717] text-white shadow-md transition duration-200 hover:bg-black motion-safe:hover:scale-105 motion-safe:active:scale-95 md:right-6 md:bottom-6"
+          >
+            {/* 滑鼠移上去時顯示名稱 */}
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute right-full mr-3 rounded-lg bg-[#171717] px-2.5 py-1.5 text-sm whitespace-nowrap text-white opacity-0 shadow-md transition duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              比較租金
+            </span>
+            {/* 長條圖圖示（public/images/bar-chart.svg），改為白色 */}
+            <svg aria-hidden="true" viewBox="0 0 512 512" className="h-5 w-5 fill-current">
+              <polygon points="49.548,462.452 49.548,0 0,0 0,512 512,512 512,462.452" />
+              <rect x="99.097" y="247.742" width="49.548" height="165.161" />
+              <rect x="198.194" y="115.613" width="49.548" height="297.29" />
+              <rect x="297.29" y="247.742" width="49.548" height="165.161" />
+              <rect x="396.387" y="115.613" width="49.548" height="297.29" />
+            </svg>
+          </button>
+        )}
       </div>
+
+      {panelOpen && (
+        <aside
+          aria-labelledby="panel-heading"
+          className="flex h-[55%] shrink-0 flex-col border-t border-zinc-200 bg-white text-zinc-900 md:h-full md:w-[380px] md:border-t-0 md:border-l dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+        >
+          <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+            <div>
+              {!selectedProperty && selectedDistrict && (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  {view.county?.name}
+                  {selectedVillage && (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        className="underline"
+                        title={`查看整個${selectedDistrict.name}`}
+                        onClick={() =>
+                          setPanel({
+                            kind: "place",
+                            district: selectedDistrict.name,
+                            villageId: null,
+                            zoom: true,
+                          })
+                        }
+                      >
+                        {selectedDistrict.name}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+              <h2 id="panel-heading" className="text-xl font-semibold">
+                {selectedProperty
+                  ? "建物資訊"
+                  : (selectedVillage?.name ?? selectedDistrict?.name ?? view.county?.name)}
+              </h2>
+            </div>
+            <button
+              type="button"
+              aria-label="關閉面板"
+              onClick={() => setPanel({ kind: "closed" })}
+              className="-mr-2 rounded-md p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 stroke-current stroke-2">
+                <path d="M5 5l14 14M19 5L5 19" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 pb-6">
+            {notice && (
+              <p role="status" className="rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-900">
+                {notice}
+              </p>
+            )}
+            {selectedProperty && <PropertyPanel property={selectedProperty} />}
+            {!selectedProperty && selectedDistrict && (
+              <DistrictPanel
+                area={selectedVillage ?? selectedDistrict}
+                village={
+                  selectedVillage
+                    ? {
+                        pooled: selectedVillage.pooled,
+                        villageName: (id) => countyVillages.find((v) => v.id === id)?.name ?? "",
+                      }
+                    : undefined
+                }
+                social={selectedVillage ? undefined : selectedDistrict.socialHousing}
+                rentType={rentType}
+              />
+            )}
+            {!selectedProperty && showChoropleth && (
+              <RentCheck
+                districts={countyDistricts}
+                villages={countyVillages}
+                districtName={selectedDistrictName}
+                villageId={selectedVillage?.id ?? null}
+                rentType={rentType}
+                rentInput={rentInput}
+                pingInput={pingInput}
+                onRentInput={setRentInput}
+                onPingInput={setPingInput}
+                onDistrictChange={(name) =>
+                  setPanel({ kind: "place", district: name, villageId: null, zoom: true })
+                }
+                onVillageChange={(id) => {
+                  const v = countyVillages.find((x) => x.id === id);
+                  if (v) selectVillage(v, true);
+                  else if (selectedDistrictName)
+                    setPanel({
+                      kind: "place",
+                      district: selectedDistrictName,
+                      villageId: null,
+                      zoom: true,
+                    });
+                }}
+              />
+            )}
+            {!selectedProperty && !showChoropleth && (
+              <p className="text-sm">
+                {view.county?.name}目前沒有租金資料。現階段只有
+                <Link href="/map?county=taipei" className="font-medium underline">
+                  臺北市
+                </Link>
+                有資料。
+              </p>
+            )}
+            {panel.kind === "county" && !selectedProperty && showChoropleth && (
+              <section aria-labelledby="district-list-heading">
+                <h3 id="district-list-heading" className="text-sm font-medium">
+                  各行政區{rentTypeLabel(rentType).replace("/", "／")}租金中位數（元／坪）
+                </h3>
+                <ul className="mt-2 grid grid-cols-2 gap-x-2 text-sm">
+                  {countyDistricts.map((d) => {
+                    const median = pingMedian(d.byType[rentType]);
+                    return (
+                      <li key={d.name}>
+                        <button
+                          type="button"
+                          className="flex w-full justify-between rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          onClick={() =>
+                            setPanel({ kind: "place", district: d.name, villageId: null, zoom: true })
+                          }
+                        >
+                          <span>{d.name}</span>
+                          <span className="text-zinc-600 dark:text-zinc-400">
+                            {median !== null ? formatNumber(median) : "資料不足"}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+            {showChoropleth && (
+              <Link href="/methodology" className="text-sm font-medium underline">
+                資料來源與計算方式
+              </Link>
+            )}
+          </div>
+        </aside>
+      )}
     </main>
   );
 }
