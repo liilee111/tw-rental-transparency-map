@@ -71,10 +71,6 @@ export function DistrictPanel({
           {stat ? (
             <>
               <p className="text-2xl font-semibold">{formatNumber(stat.pingRentMedian ?? 0)} 元/坪</p>
-              <p className={muted}>
-                中間 50%：{formatNumber(stat.pingRentP25 ?? 0)} ～ {formatNumber(stat.pingRentP75 ?? 0)}{" "}
-                元/坪
-              </p>
             </>
           ) : (
             <>

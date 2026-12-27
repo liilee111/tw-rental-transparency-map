@@ -46,7 +46,7 @@ export function MapSidebar({
       aria-label="探索租金"
       className={`${
         panelOpen ? "hidden md:flex" : "flex"
-      } pointer-events-auto absolute inset-x-3 bottom-3 max-h-[42dvh] flex-col gap-5 overflow-y-auto rounded-3xl bg-white p-5 text-[#202020] shadow-xl md:inset-x-auto md:top-4 md:bottom-4 md:left-4 md:max-h-none md:w-[380px]`}
+      } pointer-events-auto absolute inset-x-3 bottom-3 max-h-[42dvh] flex-col gap-4 overscroll-contain overflow-y-auto rounded-3xl bg-white p-5 text-[#202020] shadow-xl md:inset-x-auto md:top-4 md:bottom-4 md:left-4 md:max-h-none md:w-[408px]`}
     >
       {/* A. 標題 */}
       <header>
@@ -71,7 +71,7 @@ export function MapSidebar({
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           縣市
-          <select
+          <select suppressHydrationWarning
             value={countySlug ?? ""}
             onChange={(e) => onCountyChange(e.target.value)}
             className="rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-base font-normal focus:border-sky-500 focus:ring-2 focus:ring-sky-300 focus:outline-none"
@@ -88,7 +88,7 @@ export function MapSidebar({
         {hasData && (
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             行政區
-            <select
+            <select suppressHydrationWarning
               value={selectedDistrict ?? ""}
               onChange={(e) => {
                 if (e.target.value) onDistrictChange(e.target.value);
@@ -149,7 +149,7 @@ export function MapSidebar({
           租金小知識
         </h3>
         <p className="mt-1.5 text-sm leading-relaxed">
-          租金中位數能幫助你了解區域行情，但實際租金仍會因地段、屋況及設備而不同。
+          租金中位數可以幫助你掌握區域行情，但實際租金仍會受到地段、房屋狀況及設備等因素影響。
         </p>
       </section>
 

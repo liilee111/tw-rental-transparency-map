@@ -91,17 +91,17 @@ export function RentCheck({
     >
       <div>
         <h2 id={`${ids}-heading`} className="text-base font-semibold">
-          這個租金落在市場什麼位置？
+          看看你的租金是否合理
         </h2>
         <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-          輸入月租金和坪數，以<strong>每坪租金</strong>和附近<strong>{typeLabel}</strong>的實價登錄成交紀錄比較。房屋類型可在地圖上切換。
+          輸入月租金和坪數，看看和附近同類型住宅的行情差多少
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-xs">
-          行政區
-          <select
+          *行政區
+          <select suppressHydrationWarning
             className={inputClass}
             value={districtName ?? ""}
             onChange={(e) => onDistrictChange(e.target.value)}
@@ -117,8 +117,8 @@ export function RentCheck({
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs">
-          里（選填）
-          <select
+          里
+          <select suppressHydrationWarning
             className={inputClass}
             value={village && village.district === districtName ? village.id : ""}
             disabled={!district}
@@ -137,8 +137,8 @@ export function RentCheck({
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs">
-          月租金（元）
-          <input
+          *每月租金（元）
+          <input suppressHydrationWarning
             className={inputClass}
             inputMode="numeric"
             placeholder="例如 18000"
@@ -147,8 +147,8 @@ export function RentCheck({
           />
         </label>
         <label className="flex flex-col gap-1 text-xs">
-          坪數
-          <input
+          *租屋坪數
+          <input suppressHydrationWarning
             className={inputClass}
             inputMode="decimal"
             placeholder="例如 8"
@@ -160,10 +160,10 @@ export function RentCheck({
 
       <div role="status" aria-live="polite" className="text-sm">
         {!district ? (
-          <p className="text-zinc-600 dark:text-zinc-400">請先在地圖上點選一個地方，或選擇行政區。</p>
+          <p className="text-zinc-600 dark:text-zinc-400">請先選擇地圖位置或行政區。</p>
         ) : rent === null || ping === null ? (
           <p className="text-xs text-zinc-600 dark:text-zinc-400">
-            需要月租金和坪數才能算出每坪租金。
+            *必填欄位
           </p>
         ) : !result || !result.ok ? (
           <p className="text-zinc-600 dark:text-zinc-400">

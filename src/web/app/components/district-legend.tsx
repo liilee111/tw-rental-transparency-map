@@ -29,7 +29,7 @@ export function DistrictLegend({
           <path d="M4 20V11M10 20V5M16 20v-7M22 20H2" />
         </svg>
         <h2 className="text-sm leading-snug font-semibold">
-          {rentTypeLabel(rentType)}每坪月租金中位數（元/坪）
+          {rentTypeLabel(rentType).replace("/", "／")}租金中位數（元／坪）
         </h2>
       </div>
       {range && (

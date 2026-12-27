@@ -99,7 +99,7 @@ function fitCity(map: maplibregl.Map) {
   const padding =
     w < 768
       ? { top: 24, bottom: Math.round(h * 0.42) + 12, left: 16, right: 16 }
-      : { top: 48, bottom: 48, left: 430, right: 48 };
+      : { top: 48, bottom: 48, left: 440, right: 48 };
   const camera = map.cameraForBounds(CITY_BOUNDS, { padding });
   if (!camera) return;
   map.easeTo({
@@ -684,12 +684,24 @@ export function MapExplorer() {
           <button
             type="button"
             onClick={() => setPanel({ kind: "county" })}
-            className="group absolute right-4 bottom-[calc(42dvh+0.75rem)] flex items-center gap-2 rounded-full bg-[#202020] px-5 py-3 text-sm font-medium text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-black md:bottom-6"
+            aria-label="比較租金"
+            className="group absolute right-4 bottom-[calc(42dvh+0.75rem)] flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#171717] text-white shadow-md transition duration-200 hover:bg-black motion-safe:hover:scale-105 motion-safe:active:scale-95 md:right-6 md:bottom-6"
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-2" strokeLinecap="round">
-              <path d="M4 20V11M10 20V5M16 20v-7M22 20H2" />
+            {/* 滑鼠移上去時顯示名稱 */}
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute right-full mr-3 rounded-lg bg-[#171717] px-2.5 py-1.5 text-sm whitespace-nowrap text-white opacity-0 shadow-md transition duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              比較租金
+            </span>
+            {/* 長條圖圖示（public/images/bar-chart.svg），改為白色 */}
+            <svg aria-hidden="true" viewBox="0 0 512 512" className="h-5 w-5 fill-current">
+              <polygon points="49.548,462.452 49.548,0 0,0 0,512 512,512 512,462.452" />
+              <rect x="99.097" y="247.742" width="49.548" height="165.161" />
+              <rect x="198.194" y="115.613" width="49.548" height="297.29" />
+              <rect x="297.29" y="247.742" width="49.548" height="165.161" />
+              <rect x="396.387" y="115.613" width="49.548" height="297.29" />
             </svg>
-            比較租金
           </button>
         )}
       </div>
@@ -805,7 +817,7 @@ export function MapExplorer() {
             {panel.kind === "county" && !selectedProperty && showChoropleth && (
               <section aria-labelledby="district-list-heading">
                 <h3 id="district-list-heading" className="text-sm font-medium">
-                  各區{rentTypeLabel(rentType)}每坪月租金中位數（元/坪）
+                  各行政區{rentTypeLabel(rentType).replace("/", "／")}租金中位數（元／坪）
                 </h3>
                 <ul className="mt-2 grid grid-cols-2 gap-x-2 text-sm">
                   {countyDistricts.map((d) => {
@@ -832,7 +844,7 @@ export function MapExplorer() {
             )}
             {showChoropleth && (
               <Link href="/methodology" className="text-sm font-medium underline">
-                資料怎麼來、怎麼計算
+                資料來源與計算方式
               </Link>
             )}
           </div>
